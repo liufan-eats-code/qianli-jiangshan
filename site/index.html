@@ -147,7 +147,20 @@ function cnNum(n){const a=['零','一','二','三','四','五','六','七','八'
 
 /* ================= 世界常量 ================= */
 const W=4096, H=1462;                // 原图段（与 bg.webp 同尺寸，不放大）
-const K=1.62, KT=W/2172;             // K：元素绘制缩放（4K 画面视距更远，略小于等比）；KT：题跋/题款等比缩放
+const K=1.62, KT=W/2172;
+/* ---- 统一呼吸律动：所有会动的意象同一主时钟、同相位（绝对时间） ---- */
+const BREATH_PERIOD=6000;                 // 主周期 6s：吸 3s 呼 3s
+const BREATH_NEAR={scale:0.006,dy:1.5};   // 近景：舟/树/亭/碑/印章
+const BREATH_MID={scale:0.004,dy:1.0};    // 中景：瀑布水光/灯火/雁阵光晕
+const BREATH_FAR={dx:6,alpha:0.05};       // 远景：雾岚/云雾
+const BREATH_GLOW_ALPHA=0.08;             // 江面水光/红日光晕
+const BREATH_SNOW_DX=1;                   // 雪片横向同相摆动
+let breathEnv=1;                          // 零点潮汐暂停/缓入包络 0..1
+function breathPhase(){
+  if(reduceMotion)return 0;
+  const t=(Date.now()%BREATH_PERIOD)/BREATH_PERIOD;
+  return ((1-Math.cos(t*TAU))/2*2-1)*breathEnv;   // -1..1，(1-cos)/2 缓动
+}             // K：元素绘制缩放（4K 画面视距更远，略小于等比）；KT：题跋/题款等比缩放
 const MIST_STEP=10, MIST_MAX=5;      // 每 10 条留言 +1 层雾岚，最多 5 层
 const MAX_ZOOM_FACTOR=1.85;          // 缩放上限：铺满态 ×1.85（底图 2172×724，再放大只是插值发虚）
 const MISS=0.85;
@@ -735,18 +748,17 @@ function buildFog(){
   fogTex=c;
 }
 let mistT=[0,0,0,0,0];
-function mistCount(){return Math.min(MIST_MAX,Math.floor(lettersList.length/MIST_STEP))}
+function mistCount(){const n=Math.min(MIST_MAX,Math.floor(lettersList.length/MIST_STEP));return lowPerf?Math.min(1,n):n}
 function drawMist(ctx, now, camx){
   const n=mistCount();
   if(n<=0||!fogTex)return;
   for(let i=0;i<n;i++){
     if(!mistT[i])mistT[i]=now;
     const k=clamp((now-mistT[i])/2200,0,1);
-    const sp=3.0+i*1.9;
-    const off=reduceMotion?0:((now*0.001*sp+i*617)%W);
+    const bp=breathPhase();
     const par=reduceMotion?0:(((camx||0)*0.012*(i+1))%W);
-    let x0=-off-par; x0=((x0%W)+W)%W-W;
-    ctx.save(); ctx.globalAlpha=k*(0.68+0.06*i);
+    let x0=-i*617-par+bp*BREATH_FAR.dx; x0=((x0%W)+W)%W-W;
+    ctx.save(); ctx.globalAlpha=k*(0.68+0.06*i)*(1+bp*BREATH_FAR.alpha);
     ctx.drawImage(fogTex,x0,0,W,H);
     ctx.drawImage(fogTex,x0+W,0,W,H);
     ctx.restore();
@@ -755,7 +767,7 @@ function drawMist(ctx, now, camx){
 
 /* ---------- 红日呼吸光晕 ---------- */
 function drawSunGlow(ctx, now){
-  const pulse=0.5+0.5*Math.sin(now/1500);
+  const pulse=0.5+0.5*breathPhase();
   const r=SUN.r*2.35+pulse*22;
   ctx.save(); ctx.globalCompositeOperation='screen';
   const g=ctx.createRadialGradient(SUN.x,SUN.y,SUN.r*0.4,SUN.x,SUN.y,r);
@@ -771,12 +783,13 @@ let ramOpenT=0;
 function drawRamCloud(ctx, now){
   const spring=ScrollCtx.springRevealed;
   let open=0;
-  if(spring){ if(!ramOpenT)ramOpenT=now; open=clamp((now-ramOpenT)/2800,0,1); }
+  if(spring){ if(!ramOpenT)ramOpenT=now; open=clamp((now-ramOpenT)/2000,0,1); }
   if(open>=1)return;
-  const cx=RAM.xp/100*W+Math.sin(now/9000)*5.5;
+  const bp=breathPhase();
+  const cx=RAM.xp/100*W+bp*BREATH_FAR.dx;
   const cy=RAM.yp/100*H-open*76;
-  const breathe=1+0.014*Math.sin(now/2800);
-  ctx.save(); ctx.globalAlpha=1-open*0.97;
+  const breathe=1+0.006*bp;
+  ctx.save(); ctx.globalAlpha=(1-open*0.97)*(1+bp*BREATH_FAR.alpha);
   const blobs=[[0,6,232,96,.82],[-134,22,152,62,.74],[136,20,158,64,.74],[-58,-18,134,52,.68],[60,-20,140,54,.68],[-198,36,106,42,.60],[198,38,110,44,.60],[0,36,300,58,.62],[78,32,126,44,.52],[-74,34,122,42,.52],[-44,50,214,40,.46],[52,52,210,38,.46]];
   for(const b of blobs){
     const r=b[2], al=b[4];
@@ -856,7 +869,8 @@ function drawZeroMarks(ctx, now, a){
 let forceNight=false;
 function lightsOn(){ if(forceNight)return true; const h=new Date().getHours(); return h>=18||h<6; }
 function drawGlow(ctx,x,y,r,a,ph,now){
-  const b=0.76+0.24*Math.sin(now/720+ph);
+  const bp=breathPhase();
+  const b=1+bp*0.24; x=x; y=y+bp*BREATH_MID.dy; r=r*(1+bp*BREATH_MID.scale);
   const g=ctx.createRadialGradient(x,y,0,x,y,r);
   g.addColorStop(0,'rgba(255,216,126,'+(0.70*a*b)+')');
   g.addColorStop(.36,'rgba(255,190,90,'+(0.30*a*b)+')');
@@ -884,12 +898,34 @@ function drawLights(ctx, sg, arr, now, opts){
   ctx.restore();
 }
 
+/* ---------- 江面水光 / 雁阵与瀑布光晕（同相呼吸叠加层，不改底图） ---------- */
+function drawWaterGlow(ctx, now){
+  const bp=breathPhase();
+  ctx.save(); ctx.globalCompositeOperation='screen';
+  const g=ctx.createLinearGradient(0,H*0.58,0,H*0.96);
+  g.addColorStop(0,'rgba(255,226,170,0)');
+  g.addColorStop(.5,'rgba(255,226,170,'+(0.045+0.036*bp)+')');
+  g.addColorStop(1,'rgba(255,226,170,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,H*0.58,W,H*0.38);
+  /* 雁阵与瀑布处的中景微光（缩放/纵移随呼吸） */
+  for(const spot of [[0.472*W,0.30*H,190],[0.335*W,0.52*H,120]]){
+    const r=spot[2]*(1+bp*BREATH_MID.scale), y=spot[1]+bp*BREATH_MID.dy;
+    const rg=ctx.createRadialGradient(spot[0],y,0,spot[0],y,r);
+    rg.addColorStop(0,'rgba(255,232,190,'+(0.05+0.04*bp)+')');
+    rg.addColorStop(1,'rgba(255,232,190,0)');
+    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(spot[0],y,r,0,TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
 /* ---------- 落印（游卷上任意处） ---------- */
 function drawStamps(ctx, sg){
   for(const st of stamps){
     const seg=Math.floor(st.x/W); if(seg!==sg)continue;
-    const lx=st.x-seg*W;
-    drawSealMark(ctx,lx-28,st.y-28,56,st.seal||'印',st.custom,st.rot||0);
+    const lx=st.x-seg*W, bp=breathPhase();
+    ctx.save(); ctx.translate(lx,st.y+bp*BREATH_NEAR.dy); ctx.scale(1+bp*BREATH_NEAR.scale,1+bp*BREATH_NEAR.scale);
+    drawSealMark(ctx,-28,-28,56,st.seal||'印',st.custom,st.rot||0);
+    ctx.restore();
   }
 }
 /* ================= 元素：舟 / 树 / 亭 / 碑 / 江面题跋 ================= */
@@ -1001,7 +1037,7 @@ const BOAT_S=[
 ];
 const BOAT_D=BOAT_S.reduce((a,b)=>a+b.d,0);
 function drawBoat(ctx,L,pp,now){
-  const bob=reduceMotion?0:Math.sin(now/1500+L._site.x)*0.7;
+  const bob=0; /* 近景呼吸在 drawElement 统一施加 */
   ctx.save(); ctx.translate(0,bob); ctx.scale(0.9,0.9);
   const fa=clamp((pp-0.52)/0.28,0,1);
   if(fa>0){
@@ -1190,7 +1226,17 @@ function drawLetterSeals(ctx,L,s){
 function drawElement(ctx,it,now,opts){
   const L=it.L, s=it.s;
   const p=growP(L,now);
-  ctx.save(); ctx.translate(s.x,s.y); ctx.scale(K,K);
+  const bp=breathPhase();
+  const dragging=elemDrag&&elemDrag.L===L&&elemDrag.moved>=8;
+  ctx.save();
+  ctx.translate(s.x,s.y+bp*BREATH_NEAR.dy);
+  const bs=(1+bp*BREATH_NEAR.scale)*(dragging?1.06:1);
+  ctx.scale(bs,bs);
+  if(dragging){
+    ctx.save(); ctx.fillStyle='rgba(40,30,18,.30)';
+    ctx.beginPath(); ctx.ellipse(0,6,34,7,0,0,TAU); ctx.fill(); ctx.restore();
+  }
+  ctx.save(); ctx.scale(K,K);
   if(p<1)drawGrowFx(ctx,p);
   const pp=p>=1?1:clamp((p-0.30)/0.70,0,1);
   if(s.type==='boat')drawBoat(ctx,L,pp,now);
@@ -1198,7 +1244,8 @@ function drawElement(ctx,it,now,opts){
   else if(s.type==='pav')drawPav(ctx,L,pp,now);
   else drawStele(ctx,L,pp,now);
   ctx.restore();
-  if(p>0.9)drawLetterSeals(ctx,L,s);
+  if(p>0.9){ctx.save();ctx.translate(-s.x,-s.y);drawLetterSeals(ctx,L,s);ctx.restore()}
+  ctx.restore();
   /* 金色潮汐扫过时逐件轻亮一次 */
   if(TIDE&&TIDE.active){
     const g=tidePass(s.x,s.y);
@@ -1263,7 +1310,7 @@ function drawHighlight(ctx,sg,now){
 /* ---------- 飘雪：每有新留言落一片，不遮禁区 ---------- */
 let snow=[];
 function addSnowNear(wx, wy){
-  if(reduceMotion)return;
+  if(reduceMotion||(lowPerf&&snow.length>24))return;
   let x=wx; const seg=Math.floor(x/W);
   if(seg===0){
     for(let k=0;k<6;k++){
@@ -1278,7 +1325,7 @@ function addSnowNear(wx, wy){
 function drawSnow(ctx,vw,vh){
   if(!snow.length)return;
   for(const f of snow){
-    const sx=(f.wx-cam.x)*cam.scale + Math.sin(f.ph)*f.sway*0.55;
+    const sx=(f.wx-cam.x)*cam.scale + breathPhase()*BREATH_SNOW_DX;
     if(sx<-30||sx>vw+30)continue;
     ctx.fillStyle='rgba(255,250,240,.92)';
     ctx.beginPath(); ctx.arc(sx,f.y,f.r,0,TAU); ctx.fill();
@@ -1309,7 +1356,13 @@ function drawSegment(ctx, sg, now, opts){
   const ox=sg*W;
   /* 底图必须在 translate 之前画进段内坐标：原图段在原点，续纸段在此处待 translate(ox) 后再贴 */
   if(sg===0){
-    if(bgReady)ctx.drawImage(bgImg,0,0,W,H);
+    if(bgReady){
+      const c=opts&&opts.cam;
+      if(c){ /* 只绘可见裁剪区，不逐帧重绘整幅 4096 底图 */
+        const vx=clamp(c.x,0,W), vw2=clamp(view.w/c.scale,0,W-vx);
+        ctx.drawImage(bgImg,vx,0,vw2,H,vx,0,vw2,H);
+      }else ctx.drawImage(bgImg,0,0,W,H);
+    }
     else{ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H)}
   }
   ctx.save();
@@ -1318,6 +1371,7 @@ function drawSegment(ctx, sg, now, opts){
   if(sg>0){ const p=getPaper(sg); if(p)ctx.drawImage(p,0,0); }
   if(sg===0){
     drawSunGlow(ctx,now);
+    drawWaterGlow(ctx,now);
     drawMist(ctx,now,opts&&opts.cam?opts.cam.x:0);
     drawRamCloud(ctx,now);
   }
@@ -2332,11 +2386,16 @@ function toast(msg){
   clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2300);
 }
 let lastT=performance.now(), started=false, hintShown=false;
+let lowPerf=false, frameEma=16;
 function render(now){
   const dt=Math.min(0.05,Math.max(0,(now-lastT)/1000)); lastT=now;
+  frameEma=frameEma*0.95+(dt*1000)*0.05;
+  if(frameEma>22&&!lowPerf)lowPerf=true;   /* 低于约 45fps：减少雾层/雪粒子，周期幅度不变 */
+  const target=(zeroState||reduceMotion)?0:1;
+  breathEnv+=clamp(target-breathEnv,-dt/1.0,dt/1.0);  /* 潮汐后约 1s 缓入 */
   if(tour.on)tickTour(dt);
   for(let i=snow.length-1;i>=0;i--){
-    const f=snow[i]; f.y+=f.vy*dt; f.ph+=dt*1.6;
+    const f=snow[i]; f.y+=f.vy*dt;
     if(f.y>view.h+10)snow.splice(i,1);
   }
   if(!zeroState){
