@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parent
 SITE = Path(os.environ.get("QIANLI_SITE", ROOT.parent / "site")).resolve()
 DB_PATH = os.environ.get("QIANLI_DB", str(ROOT / "qianli.db"))
 PORT = int(os.environ.get("PORT", "8787"))
+HOST = os.environ.get("HOST", "0.0.0.0")
 DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "3"))
 IP_SCROLL_DAILY_LIMIT = int(os.environ.get("IP_SCROLL_DAILY_LIMIT", "10"))
 IP_DAILY_LIMIT = int(os.environ.get("IP_DAILY_LIMIT", "30"))
@@ -923,4 +924,4 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=_pending_loop, daemon=True).start()
     print(f"千里江山服务端 http://0.0.0.0:{PORT}  site={SITE} db={DB_PATH}")
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
