@@ -58,7 +58,7 @@ def main():
     proc = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        for _ in range(50):
+        for _ in range(150):
             try:
                 call("GET", "/api/session", "owner-device-00000001")
                 break
@@ -175,9 +175,10 @@ def main():
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
                        {"seg": 0, "x": 800, "y": 300})
         assert code == 400, "小舟不能上山"
-        # 水域内找一处不与既有意象相挤的落点（网格扫描，任意随机类型都可复现）
-        for by in (62, 66, 70, 74, 78, 82):
-            for bx in (30, 34, 38, 42, 46, 50, 54, 58):
+        # 水域内找一处不与既有意象相挤的落点（1% 细网格扫描；
+        # 可落水域被原图固定物切成几段，粗网格会因随机默认位偶发全撞）
+        for by in range(71, 85):
+            for bx in range(32, 59):
                 code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
                                {"seg": 0, "x": bx / 100 * 4096, "y": by / 100 * 1462})
                 if code == 200:
@@ -247,7 +248,7 @@ def main():
                                  env=env2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             globals()["BASE"] = f"http://127.0.0.1:{PORT + 1}"
-            for _ in range(50):
+            for _ in range(150):
                 try:
                     call("GET", "/api/session", "pend-owner-000000001")
                     break
@@ -274,7 +275,7 @@ def main():
                                  env=env3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             globals()["BASE"] = f"http://127.0.0.1:{PORT + 2}"
-            for _ in range(50):
+            for _ in range(150):
                 try:
                     call("GET", "/api/session", "cap-owner-0000000001")
                     break
@@ -316,7 +317,7 @@ def main():
                                      stderr=subprocess.DEVNULL)
             try:
                 globals()["BASE"] = f"http://127.0.0.1:{PORT + 3}"
-                for _ in range(50):
+                for _ in range(150):
                     try:
                         call("GET", "/api/session", "spring-device-0000001")
                         break
@@ -341,6 +342,18 @@ def main():
         for k in ("W", "H", "FORBID", "FIXED", "LAND", "WATER", "SKY_Y",
                   "BASE_W", "SPRITE_META"):
             assert hz[k] == sz[k], f"前后端常量不一致：{k}"
+        # ---- 素材预算：18 件 sprite 齐备、≤60KB、≤1024px ----
+        import struct as _struct
+        spr = ROOT / "site/sprites"
+        assert len(sz["SPRITE_META"]) == 18, sz["SPRITE_META"].keys()
+        for sid in sz["SPRITE_META"]:
+            fp = spr / f"{sid}.png"
+            assert fp.is_file(), f"缺少 {fp}"
+            data = fp.read_bytes()
+            assert data[:8] == b"\x89PNG\r\n\x1a\n", sid
+            w, h = _struct.unpack(">II", data[16:24])
+            assert w <= 1024 and h <= 1024 and w == h, (sid, w, h)
+            assert len(data) <= 60 * 1024, (sid, len(data))
         # ---- 迁移：旧库缺 sprite 列时启动自动补齐（幂等）----
         import sqlite3 as _sq
         mport = _free_base()
