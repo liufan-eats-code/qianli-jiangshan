@@ -749,7 +749,7 @@ function buildFog(){
   fogTex=c;
 }
 let mistT=[0,0,0,0,0];
-function mistCount(){const n=Math.min(MIST_MAX,Math.floor(lettersList.length/MIST_STEP));return lowPerf?Math.min(1,n):n}
+function mistCount(){const n=Math.max(2,Math.min(MIST_MAX,Math.floor(lettersList.length/MIST_STEP)));return lowPerf?Math.min(1,n):n}  /* 至少2层雾岚，无留言时画面也呼吸 */
 function drawMist(ctx, now, camx){
   const n=mistCount();
   if(n<=0||!fogTex)return;
