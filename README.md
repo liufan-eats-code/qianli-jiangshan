@@ -16,6 +16,7 @@
 
 ## 文档
 
+- `docs/AI-PLANNER-BRIEF.md` — 给下一阶段 AI 规划师的任务书：意象定制需求、禁区/落点、现状缺口与待决策项
 - `docs/DESIGN-per-owner-scroll.md` — 每人一卷第一阶段设计：数据模型、路由、MVP 分级
 - `docs/HANDOFF_PROMPT.md` — v5 交接文档（生图 API key 已脱敏，勿把任何密钥写进仓库或前端）
 - `docs/README-v5.md` — v5 原 README
