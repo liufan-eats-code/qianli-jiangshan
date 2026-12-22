@@ -60,27 +60,136 @@ POOL = {
     "stele": [[39.6,65.6],[48.0,82.0],[55.6,83.4],[60.8,83.8],[41.8,86.6],[34.8,84.2],[44.8,86.6],[66.6,84.0],[85.2,67.2],[91.0,67.4],[95.2,67.4],[84.2,82.8],[88.4,83.0],[91.8,84.2],[94.6,80.6],[8.8,76.2],[72.0,85.0],[33.2,86.4]],
 }
 SLOTS = [[1687,769],[1991,768],[2179,945],[2552,950],[1667,1073],[164,1319],[332,1319],[500,1319],[668,1319],[836,1319],[2007,1298],[2146,1298],[2318,1298],[3056,1298],[3228,1298],[3400,1298]]
-FORBID = [  # 红日 / 雁阵 / 白鹿 / 题款（宽高百分比，题款为原图段右下留白落款区）
-    (58.8, 65.5, 20.5, 35.5), (40.2, 54.2, 25.2, 35.2), (74.2, 79.2, 26.8, 33.4),
-    (96.1, 99.5, 77.3, 94.1),
-]
+# ---- 意象落点分区（与前端 site/index.html 的 ZONE 常量逐项一致；tests/test_api.py 校验）----
+# 坐标单位：整图百分比 [x0, x1, y0, y1]；W, H 为原图段像素。
+ZONE = {
+    "W": 4096, "H": 1462,
+    "FORBID": [                       # 不可落位：红日 / 雁阵 / 白鹿 / 题款右下 / 题款左上
+        [58.8, 65.5, 20.5, 35.5],
+        [40.2, 54.2, 25.2, 35.2],
+        [74.2, 79.2, 26.8, 33.4],
+        [96.1, 99.5, 77.3, 94.1],
+        [0.0, 8.0, 0.0, 18.0],
+    ],
+    "FIXED": [                        # 原图固定物，新元素不得压住
+        [20, 27, 38, 68], [60, 74, 58, 73], [67, 73, 72, 85],
+        [82, 87, 77, 92], [43, 49, 74, 80], [7, 30, 54, 78],
+    ],
+    "LAND": [[0, 45, 66, 95], [44, 95, 70, 95]],
+    "WATER": [[28, 60, 60, 84]],
+    "SKY_Y": 25,
+    "BASE_W": {"boat": 180, "tree": 150, "pav": 220, "stele": 80, "rock": 160, "plum": 200},
+    "SPRITE_META": {
+        "boat-01": "boat", "boat-02": "boat", "boat-03": "boat",
+        "tree-01": "tree", "tree-02": "tree", "tree-03": "tree",
+        "pavilion-01": "pav", "pavilion-02": "pav", "pavilion-03": "pav",
+        "stele-01": "stele", "stele-02": "stele", "stele-03": "stele",
+        "rock-01": "rock", "rock-02": "rock", "rock-03": "rock",
+        "plum-01": "plum", "plum-02": "plum", "plum-03": "plum",
+    },
+}
+FORBID = ZONE["FORBID"]
+FORBID_TOL = 0.6                      # 百分比容差，与前端一致
+SCALE_MIN, SCALE_MAX = 0.6, 1.6
 
 
-def landing_ok(elem_type, seg, x, y):
-    """类型落点近似分区（原图段坐标系，续纸段同构）：
-    小舟只能落水域（江面），树/亭/碑只能落岸线与洲陆（非天空、非前景深水）。"""
-    fx, fy = x / W, y / H
+def clamp_scale(v, default=1.0):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return max(SCALE_MIN, min(SCALE_MAX, v))
+
+
+def depth_of(v):
+    """远景略小：v 为整图纵向比例。"""
+    return 0.75 + 0.25 * max(0.0, min(1.0, (v - 0.55) / 0.40))
+
+
+def _px_rect(r, expand=0.0):
+    x0, x1, y0, y1 = r
+    return (x0 / 100 * W - expand * W / 100, x1 / 100 * W + expand * W / 100,
+            y0 / 100 * H - expand * H / 100, y1 / 100 * H + expand * H / 100)
+
+
+FORBID_PX = [_px_rect(r, FORBID_TOL) for r in ZONE["FORBID"]]
+FIXED_PX = [_px_rect(r) for r in ZONE["FIXED"]]
+LAND_PX = [_px_rect(r) for r in ZONE["LAND"]]
+WATER_PX = [_px_rect(r) for r in ZONE["WATER"]]
+
+
+def _intersects(a, b):
+    return a[0] <= b[1] and a[1] >= b[0] and a[2] <= b[3] and a[3] >= b[2]
+
+
+def _gap(a, b):
+    dx = max(b[0] - a[1], a[0] - b[1], 0.0)
+    dy = max(b[2] - a[3], a[2] - b[3], 0.0)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def letter_type(row):
+    if row["sprite_id"]:
+        return ZONE["SPRITE_META"].get(row["sprite_id"], row["elem_type"] or "tree")
+    return row["elem_type"] or "tree"
+
+
+def footprint(elem_type, scale, x, y):
+    """底部中心为基座的渲染 AABB（像素）：[x0, x1, y0, y1]；占位宽高比 1:1。"""
+    w = ZONE["BASE_W"].get(elem_type, 80) * clamp_scale(scale) * depth_of(y / H)
+    return (x - w / 2, x + w / 2, y - w, y)
+
+
+def landing_ok(elem_type, seg, x, y, scale=1.0, others=()):
+    """统一落点判定。返回 (ok, reason)，reason ∈ ok/bounds/sky/forbidden/fixed/region/overlap。
+    others: 同段其他可见意象 (elem_type, scale, x, y)。"""
+    if elem_type not in ZONE["BASE_W"]:
+        return False, "region"
+    a = footprint(elem_type, scale, x, y)
+    if a[0] < 0 or a[1] > W or a[2] < 0 or a[3] > H:
+        return False, "bounds"
+    if a[2] < ZONE["SKY_Y"] / 100 * H:
+        return False, "sky"
+    if seg == 0:
+        if any(_intersects(a, z) for z in FORBID_PX):
+            return False, "forbidden"
+        if any(_intersects(a, z) for z in FIXED_PX):
+            return False, "fixed"
+    zones = WATER_PX if elem_type == "boat" else LAND_PX
+    if not any(a[0] >= z[0] and a[1] <= z[1] and a[2] >= z[2] and a[3] <= z[3] for z in zones):
+        return False, "region"
+    half = (a[1] - a[0]) / 2
+    for (t2, s2, x2, y2) in others:
+        if _gap(a, footprint(t2, s2, x2, y2)) < half:
+            return False, "overlap"
+    return True, "ok"
+
+
+def _others_for(scroll_id, seg, exclude_id=None):
+    rows = _db.execute(
+        "SELECT id, elem_type, sprite_id, scale, pos_x, pos_y FROM letters "
+        "WHERE scroll_id=? AND status='approved' AND hidden=0 AND segment_idx=? "
+        "AND kind!='text'", (scroll_id, seg)).fetchall()
+    return [(letter_type(r), r["scale"] or 1.0, r["pos_x"], r["pos_y"])
+            for r in rows if r["id"] != exclude_id]
+
+
+def default_pos(scroll_id, letter_id, elem_type, scale=1.0):
+    """确定性默认位（不依赖加载顺序）：从固定候选网格按 id 哈希起点顺延，
+    取第一个通过全部落点规则的格子；全被占时退回第一个候选。"""
     if elem_type == "boat":
-        if not (0.55 <= fy <= 0.93):
-            return False
-        if fx < 0.34 and fy < 0.72:   # 左侧山体
-            return False
-        if fx > 0.72 and fy < 0.68:   # 右侧山体
-            return False
-        return True
-    if elem_type in ("tree", "pav", "stele"):
-        return 0.38 <= fy <= 0.92
-    return True
+        xs, ys = range(32, 59, 3), (70, 74, 78, 82)
+    else:
+        xs, ys = (6, 12, 18, 24, 32, 38, 42, 48, 54, 60, 66, 72, 78, 84, 90), (82, 86, 90, 94)
+    cand = [(x / 100 * W, y / 100 * H) for y in ys for x in xs]
+    start = fnv1a(letter_id) % len(cand)
+    others = _others_for(scroll_id, 0, exclude_id=letter_id)
+    for i in range(len(cand)):
+        x, y = cand[(start + i) % len(cand)]
+        if landing_ok(elem_type, 0, x, y, scale, others)[0]:
+            return x, y, 0
+    x, y = cand[start]
+    return x, y, 0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -100,6 +209,7 @@ CREATE TABLE IF NOT EXISTS letters(
   kind TEXT, elem_type TEXT, segment_idx INTEGER, anchor_idx INTEGER,
   pos_x REAL, pos_y REAL, pos_custom INTEGER NOT NULL DEFAULT 0,
   hidden INTEGER NOT NULL DEFAULT 0,
+  sprite_id TEXT, scale REAL NOT NULL DEFAULT 1.0, rotation REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'approved', moderation TEXT,
   created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_letters_scroll ON letters(scroll_id, created_at);
@@ -132,6 +242,10 @@ def _migrate():
     lcols = {r[1] for r in _db.execute("PRAGMA table_info(letters)")}
     if "ip_hash" not in lcols:
         _db.execute("ALTER TABLE letters ADD COLUMN ip_hash TEXT")
+    for col, decl in (("sprite_id", "TEXT"), ("scale", "REAL NOT NULL DEFAULT 1.0"),
+                      ("rotation", "REAL NOT NULL DEFAULT 0")):
+        if col not in lcols:
+            _db.execute(f"ALTER TABLE letters ADD COLUMN {col} {decl}")
     _db.commit()
 
 _db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -198,6 +312,16 @@ def in_forbidden(seg, x, y):
     px, py = x / W * 100, y / H * 100
     return any(x0 - 0.6 <= px <= x1 + 0.6 and y0 - 0.6 <= py <= y1 + 0.6
                for x0, x1, y0, y1 in FORBID)
+
+
+ZONE_ERR = {
+    "bounds": "意象超出卷面边缘",
+    "sky": "天空是留白 · 不宜摆放",
+    "forbidden": "此处是不可改动的画面 · 换个位置",
+    "fixed": "此处已有原图之物 · 换个位置",
+    "region": "舟须在水，树亭碑梅石须在岸",
+    "overlap": "与旁边的意象太挤了 · 留些空白",
+}
 
 
 def assign_position(scroll_id, letter_id):
@@ -361,6 +485,8 @@ def letter_json(r, praises, my_id):
         "chant": ({"replyTo": r["chant_reply_to"], "seq": r["chant_seq"]}
                   if r["chant_reply_to"] else None),
         "stamp": praises.get(r["id"], []),
+        "spriteId": r["sprite_id"], "scale": r["scale"] if r["scale"] is not None else 1.0,
+        "rotation": r["rotation"] or 0.0,
         "pos": {"seg": r["segment_idx"], "kind": r["kind"], "type": r["elem_type"],
                 "x": r["pos_x"], "y": r["pos_y"], "idx": r["anchor_idx"],
                 "custom": bool(r["pos_custom"])},
@@ -436,6 +562,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "not found"}, 404)
         data = fp.read_bytes()
         ctype = {".html": "text/html; charset=utf-8", ".webp": "image/webp",
+                 ".png": "image/png",
                  ".js": "text/javascript", ".css": "text/css"}.get(fp.suffix, "application/octet-stream")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -572,8 +699,46 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"scrollId": sc["id"], "recoveryCode": new_code})
 
     # ---- visitor/owner actions ----
+    def act_sprite(self, sc, user, body):
+        """卷主新建一幅 sprite 意象（不发文字，不走审核，不占留言名额池）。"""
+        sid = str(body.get("spriteId", "")).strip()
+        if sid not in ZONE["SPRITE_META"]:
+            return self.send_json({"error": "未知意象"}, 400)
+        t = ZONE["SPRITE_META"][sid]
+        scale = clamp_scale(body.get("scale", 1.0))
+        total = _db.execute("SELECT COUNT(*) c FROM letters WHERE scroll_id=? AND status='approved'",
+                            (sc["id"],)).fetchone()["c"]
+        if total >= SCROLL_LETTER_CAP:
+            return self.send_json({"error": "这幅卷已题满"}, 429)
+        lid = "L" + secrets.token_hex(6)
+        if body.get("x") is not None and body.get("y") is not None:
+            x, y = float(body["x"]), float(body["y"])
+            if not (0 <= x <= W) or not (0 <= y <= H):
+                return self.send_json({"error": "位置超出卷面"}, 400)
+            ok, reason = landing_ok(t, 0, x, y, scale,
+                                    _others_for(sc["id"], 0, exclude_id=lid))
+            if not ok:
+                return self.send_json({"error": ZONE_ERR.get(reason, "此处落不得这一物")}, 400)
+            seg = 0
+        else:
+            x, y, seg = default_pos(sc["id"], lid, t, scale)
+        with _lock:
+            _db.execute(
+                "INSERT INTO letters(id,scroll_id,author_id,text,seal,ink,layout,author_name,"
+                "kind,elem_type,segment_idx,anchor_idx,pos_x,pos_y,pos_custom,sprite_id,scale,"
+                "rotation,status,created_at,ip_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lid, sc["id"], user["id"], "", "福", "dark", "vertical", "我",
+                 "sprite", t, seg, 0, x, y, 1, sid, scale, 0.0, "approved", now_ms(), ""))
+            _db.commit()
+        row = _db.execute("SELECT * FROM letters WHERE id=?", (lid,)).fetchone()
+        self.send_json({"letter": letter_json(row, {}, user["id"])}, 201)
+
     def act_letters(self, sc, user, body):
         is_owner = sc["owner_id"] == user["id"]
+        if body.get("kind") == "sprite":
+            if not is_owner:
+                return self.send_json({"error": "not found"}, 404)
+            return self.act_sprite(sc, user, body)
         if not is_owner and not sc["guestbook_open"]:
             return self.send_json({"error": "卷主已关闭留言入口"}, 403)
         text = str(body.get("text", "")).strip()
@@ -702,25 +867,38 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- owner-only letter management ----
     def owner_pos(self, sc, lid, body):
-        seg, x, y = int(body.get("seg", 0)), float(body.get("x", -1)), float(body.get("y", -1))
-        if seg < 0 or not (0 <= x <= W) or not (0 <= y <= H):
-            return self.send_json({"error": "位置超出卷面"}, 400)
-        if in_forbidden(seg, x, y):
-            return self.send_json({"error": "此处是留白 · 不宜摆放"}, 400)
-        cur_letter = _db.execute("SELECT elem_type FROM letters WHERE id=? AND scroll_id=?",
-                                 (lid, sc["id"])).fetchone()
-        if cur_letter and not landing_ok(cur_letter["elem_type"], seg, x, y):
-            return self.send_json({"error": "此处落不得这一物 · 舟须在水，树亭碑须在岸"}, 400)
+        row = _db.execute("SELECT * FROM letters WHERE id=? AND scroll_id=?",
+                          (lid, sc["id"])).fetchone()
+        if not row:
+            return self.send_json({"error": "意象不存在"}, 404)
+        t = letter_type(row)
+        scale = clamp_scale(body.get("scale", row["scale"] if row["scale"] is not None else 1.0))
+        if body.get("reset"):
+            x, y, seg = default_pos(sc["id"], lid, t, scale)
+        else:
+            seg = int(body.get("seg", row["segment_idx"] or 0))
+            x = float(body.get("x", row["pos_x"]))
+            y = float(body.get("y", row["pos_y"]))
+            if seg < 0 or not (0 <= x <= W) or not (0 <= y <= H):
+                return self.send_json({"error": "位置超出卷面"}, 400)
+            ok, reason = landing_ok(t, seg, x, y, scale,
+                                    _others_for(sc["id"], seg, exclude_id=lid))
+            if not ok:
+                return self.send_json({"error": ZONE_ERR.get(reason, "此处落不得这一物")}, 400)
         with _lock:
             cur = _db.execute(
-                "UPDATE letters SET segment_idx=?, pos_x=?, pos_y=?, pos_custom=1 "
-                "WHERE id=? AND scroll_id=?", (seg, x, y, lid, sc["id"]))
+                "UPDATE letters SET segment_idx=?, pos_x=?, pos_y=?, pos_custom=?, scale=? "
+                "WHERE id=? AND scroll_id=?",
+                (seg, x, y, 0 if body.get("reset") else 1, scale, lid, sc["id"]))
             _db.execute("UPDATE scrolls SET version=version+1, updated_at=? WHERE id=?",
                         (now_ms(), sc["id"]))
             _db.commit()
         if cur.rowcount == 0:
             return self.send_json({"error": "意象不存在"}, 404)
-        self.send_json({"ok": True})
+        row = _db.execute("SELECT * FROM letters WHERE id=?", (lid,)).fetchone()
+        praises = {lid: [p["user_id"] for p in
+                         _db.execute("SELECT user_id FROM praises WHERE letter_id=?", (lid,))]}
+        self.send_json({"ok": True, "letter": letter_json(row, praises, sc["owner_id"])})
 
     def owner_hide(self, sc, lid, body):
         hidden = 1 if body.get("hidden", True) else 0

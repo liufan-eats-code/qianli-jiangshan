@@ -44,6 +44,8 @@
 
 容量：每段 72 条（56 锚位 + 16 江面题字），留言元素与自留元素共用；满段后开新段（续纸）。服务端校验 pos 不落禁区（红日/雁阵/白鹿/题款）并校验类型落点。
 
+> **实现变更（2026-12-22，见 `docs/PLAN-sprite-customization.md`）**：`elements` 表**不落地**。意象与留言的生命周期完全一致，独立建表会引入双写与一致性维护成本，因此改为在 `letters` 上扩展字段：`segment_idx / kind / elem_type / anchor_idx / pos_x / pos_y / pos_custom / sprite_id / scale / rotation`（旧行默认 `sprite_id=NULL, scale=1, rotation=0`，渲染不变）。接口沿用 `/letters` 一族，不新增路由。
+
 ### letters（留言）
 | 字段 | 说明 |
 |---|---|

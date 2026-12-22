@@ -8,10 +8,35 @@ import tempfile
 import time
 import urllib.request
 import urllib.error
+import socket
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PORT = 18787
+
+
+def _free_base():
+    """找一段连续 4 个空闲端口，避免与本机其他服务撞端口。"""
+    for _ in range(100):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        p = s.getsockname()[1]
+        s.close()
+        holds = []
+        try:
+            for k in range(4):
+                t = socket.socket()
+                t.bind(("127.0.0.1", p + k))
+                holds.append(t)
+            return p
+        except OSError:
+            continue
+        finally:
+            for h in holds:
+                h.close()
+    raise RuntimeError("找不到连续空闲端口")
+
+
+PORT = _free_base()
 BASE = f"http://127.0.0.1:{PORT}"
 
 
@@ -82,12 +107,23 @@ def main():
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
                        {"seg": 0, "x": 0.621 * 4096, "y": 0.28 * 1462})
         assert code == 400, "红日禁区"
-        code, j = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
-                       {"seg": 0, "x": 2000, "y": 1050})
+        # 清场：只留 lid，后续落点/间距断言不受随机默认锚点干扰
+        _, v0 = call("GET", f"/api/scrolls/{sid}", owner)
+        for other in v0["letters"]:
+            if other["id"] != lid:
+                call("POST", f"/api/scrolls/{sid}/letters/{other['id']}/delete", owner, {})
+        mv = None
+        for mx, my in ((1475, 1213), (1475, 1190), (1802, 1213), (1150, 1250),
+                       (1000, 1200), (2000, 1050), (1950, 1120), (1750, 1000), (2300, 950)):
+            code, j = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
+                           {"seg": 0, "x": mx, "y": my})
+            if code == 200:
+                mv = (mx, my)
+                break
         assert code == 200, j
         code, view = call("GET", f"/api/scrolls/{sid}", guest)
         moved = [l for l in view["letters"] if l["id"] == lid][0]
-        assert moved["pos"]["x"] == 2000 and moved["pos"]["custom"], moved
+        assert moved["pos"]["x"] == mv[0] and moved["pos"]["custom"], moved
         # 隐藏：访客看不见，卷主看得见
         call("POST", f"/api/scrolls/{sid}/letters/{lid}/hide", owner, {"hidden": True})
         _, gv = call("GET", f"/api/scrolls/{sid}", guest)
@@ -118,23 +154,36 @@ def main():
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
                        {"seg": 0, "x": 0.978 * 4096, "y": 0.85 * 1462})
         assert code in (400, 404), code  # lid 已删除时 404；未删时题款禁区 400
-        boat = tree = None
-        for i in range(30):
-            code, j = call("POST", f"/api/scrolls/{sid}/letters", owner,
-                           {"text": f"落点测试{i}"})
-            t = j["letter"]["pos"]["type"]
-            if t == "boat" and not boat:
-                boat = j["letter"]["id"]
-            if t in ("tree", "pav", "stele") and not tree:
-                tree = j["letter"]["id"]
-            if boat and tree:
-                break
-        assert boat and tree
+        # ～ 意象定制：卷主新建 sprite 行（不走留言/审核/名额池）～
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters", guest,
+                       {"kind": "sprite", "spriteId": "boat-01"})
+        assert code == 404, "访客不能造意象"
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters", owner,
+                       {"kind": "sprite", "spriteId": "nope-01"})
+        assert code == 400, "未知意象"
+        code, bj = call("POST", f"/api/scrolls/{sid}/letters", owner,
+                        {"kind": "sprite", "spriteId": "boat-01"})
+        assert code == 201 and bj["letter"]["spriteId"] == "boat-01", bj
+        boat = bj["letter"]["id"]
+        code, tj = call("POST", f"/api/scrolls/{sid}/letters", owner,
+                        {"kind": "sprite", "spriteId": "tree-01"})
+        assert code == 201 and tj["letter"]["pos"]["type"] == "tree", tj
+        tree = tj["letter"]["id"]
+        code, sj = call("POST", f"/api/scrolls/{sid}/letters", owner,
+                        {"kind": "sprite", "spriteId": "stele-01", "scale": 5})
+        assert code == 201 and sj["letter"]["scale"] == 1.6, "scale 夹到上限"
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
                        {"seg": 0, "x": 800, "y": 300})
         assert code == 400, "小舟不能上山"
-        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
-                       {"seg": 0, "x": 2000, "y": 1050})
+        # 水域内找一处不与既有意象相挤的落点（网格扫描，任意随机类型都可复现）
+        for by in (62, 66, 70, 74, 78, 82):
+            for bx in (30, 34, 38, 42, 46, 50, 54, 58):
+                code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
+                               {"seg": 0, "x": bx / 100 * 4096, "y": by / 100 * 1462})
+                if code == 200:
+                    break
+            if code == 200:
+                break
         assert code == 200, "小舟落水域"
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
                        {"seg": 0, "x": 2000, "y": 1400})
@@ -142,6 +191,23 @@ def main():
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
                        {"seg": 0, "x": 0.978 * 4096, "y": 0.85 * 1462})
         assert code == 400, "题款禁区"
+        # 归位：走默认位（pos_custom 归零）
+        code, rj = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
+                        {"reset": True})
+        assert code == 200 and rj["letter"]["pos"]["custom"] is False, rj
+        # 归位确定性：再点一次归位，位置完全一致
+        code, rj2 = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
+                         {"reset": True})
+        assert code == 200 and (rj2["letter"]["pos"]["x"], rj2["letter"]["pos"]["y"]) == \
+            (rj["letter"]["pos"]["x"], rj["letter"]["pos"]["y"]), (rj, rj2)
+        # 访客调用卷主 pos 一律 404（不区分不存在与非卷主）
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", guest,
+                       {"seg": 0, "x": 1200, "y": 1200})
+        assert code == 404, "访客不能摆位"
+        # 兼容：旧请求体只有 x、y（无 seg/scale），行为不变
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
+                       {"x": 2000, "y": 1200})
+        assert code in (200, 400), code
         # ---- 恢复码 ----
         o2, n2 = "owner2-device-0000004", "newdev-device-0000005"
         code, made2 = call("POST", "/api/scrolls", o2, {})
@@ -264,6 +330,61 @@ def main():
                 proc4.terminate()
                 if os.path.exists(db4):
                     os.unlink(db4)
+        # ---- 常量奇偶：index.html 的 ZONE 与 server.py 的 ZONE 逐项相等 ----
+        import ast as _ast
+        import re as _re
+        hz = json.loads(_re.search(r"const ZONE=(\{.*?\});", html, _re.S).group(1))
+        src = (ROOT / "server/server.py").read_text(encoding="utf-8")
+        blk = _re.search(r"^ZONE = \{.*?^\}", src, _re.S | _re.M).group(0)
+        blk = _re.sub(r"#.*", "", blk)
+        sz = _ast.literal_eval(blk.split("=", 1)[1].strip())
+        for k in ("W", "H", "FORBID", "FIXED", "LAND", "WATER", "SKY_Y",
+                  "BASE_W", "SPRITE_META"):
+            assert hz[k] == sz[k], f"前后端常量不一致：{k}"
+        # ---- 迁移：旧库缺 sprite 列时启动自动补齐（幂等）----
+        import sqlite3 as _sq
+        mport = _free_base()
+        db5 = tempfile.mktemp(suffix=".db")
+        env5 = {**os.environ, "PORT": str(mport), "QIANLI_DB": db5}
+        p5 = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
+                              env=env5, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
+        try:
+            globals()["BASE"] = f"http://127.0.0.1:{mport}"
+            for _ in range(80):
+                try:
+                    call("GET", "/api/session", "mig-device-0000000001")
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            call("POST", "/api/scrolls", "mig-device-0000000001", {})
+            p5.terminate()
+            p5.wait(timeout=5)
+            con = _sq.connect(db5)
+            for col in ("sprite_id", "scale", "rotation"):
+                con.execute(f"ALTER TABLE letters DROP COLUMN {col}")
+            con.commit()
+            con.close()
+            p5b = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
+                                   env=env5, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(80):
+                    try:
+                        call("GET", "/api/session", "mig-device-0000000001")
+                        break
+                    except Exception:
+                        time.sleep(0.1)
+                con = _sq.connect(db5)
+                cols = {r[1] for r in con.execute("PRAGMA table_info(letters)")}
+                con.close()
+                assert {"sprite_id", "scale", "rotation"} <= cols, cols
+            finally:
+                p5b.terminate()
+                p5b.wait(timeout=5)
+        finally:
+            if os.path.exists(db5):
+                os.unlink(db5)
         print("ALL API TESTS PASSED")
     finally:
         proc.terminate()

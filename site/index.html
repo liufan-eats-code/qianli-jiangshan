@@ -14,7 +14,7 @@
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 html,body{width:100%;height:100%;overflow:hidden;background:#E9D2A8;font-family:var(--song);color:var(--ink1);position:fixed;inset:0}
-#stage{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#stage{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-touch-callout:none}
 #top{position:absolute;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 16px 26px;display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:6;background:linear-gradient(rgba(242,223,188,.86),rgba(242,223,188,.34) 58%,rgba(242,223,188,0))}
 #top .t{font-family:var(--kai);font-size:18px;letter-spacing:.24em;color:#1B150D;text-shadow:0 0 12px rgba(246,231,200,.95),0 0 4px rgba(246,231,200,.95)}
 #top .s{font-size:11px;letter-spacing:.3em;color:#5C4E36;margin-top:5px;text-shadow:0 0 8px rgba(246,231,200,.9)}
@@ -112,7 +112,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#E9D2A8;font-family:
   <div class="pop-h"><span id="popKind"></span><span id="popMeta"></span></div>
   <div id="popTxt"></div>
   <div id="popChant"></div>
-  <div class="pop-acts"><button id="pPraise">赏印</button><button id="pReply">和一首</button><button id="pHide" style="display:none">隐藏</button><button id="pDelete" style="display:none">删除</button><button id="pClose">收起</button></div>
+  <div class="pop-acts"><button id="pPraise">赏印</button><button id="pReply">和一首</button><button id="pReset" style="display:none">归位</button><button id="pHide" style="display:none">隐藏</button><button id="pDelete" style="display:none">删除</button><button id="pClose">收起</button></div>
 </div></div>
 <div id="mine" class="sheet"><div class="sheet-b">
   <div class="sh-title">我的卷</div><div id="scrollTools"></div><div id="mineList"></div>
@@ -173,13 +173,23 @@ const GOLD='#9A6A28', GOLD_HI='#FFD98A';
 const FONT='"Kaiti SC","STKaiti","KaiTi","Songti SC","Noto Serif CJK SC",serif';
 const FONT_S='600 ';
 
-/* 禁区（宽高百分比，原图段） */
-const FORBID=[
-  {n:'红日',x0:58.8,x1:65.5,y0:20.5,y1:35.5},
-  {n:'雁阵',x0:40.2,x1:54.2,y0:25.2,y1:35.2},
-  {n:'白鹿',x0:74.2,x1:79.2,y0:26.8,y1:33.4},
-  {n:'题款',x0:96.1,x1:99.5,y0:77.3,y1:94.1}
-];
+/* 落点分区（与 server/server.py 的 ZONE 逐项一致，tests/test_api.py 校验）。坐标：整图百分比 */
+const ZONE={"W":4096,"H":1462,
+  "FORBID":[[58.8,65.5,20.5,35.5],[40.2,54.2,25.2,35.2],[74.2,79.2,26.8,33.4],[96.1,99.5,77.3,94.1],[0.0,8.0,0.0,18.0]],
+  "FIXED":[[20,27,38,68],[60,74,58,73],[67,73,72,85],[82,87,77,92],[43,49,74,80],[7,30,54,78]],
+  "LAND":[[0,45,66,95],[44,95,70,95]],"WATER":[[28,60,60,84]],"SKY_Y":25,
+  "BASE_W":{"boat":180,"tree":150,"pav":220,"stele":80,"rock":160,"plum":200},
+  "SPRITE_META":{"boat-01":"boat","boat-02":"boat","boat-03":"boat",
+    "tree-01":"tree","tree-02":"tree","tree-03":"tree",
+    "pavilion-01":"pav","pavilion-02":"pav","pavilion-03":"pav",
+    "stele-01":"stele","stele-02":"stele","stele-03":"stele",
+    "rock-01":"rock","rock-02":"rock","rock-03":"rock",
+    "plum-01":"plum","plum-02":"plum","plum-03":"plum"}};
+const FORBID=ZONE.FORBID.map((z,i)=>({n:['红日','雁阵','白鹿','题款','题款左'][i],x0:z[0],x1:z[1],y0:z[2],y1:z[3]}));
+const FIXED=ZONE.FIXED, LAND=ZONE.LAND, WATER=ZONE.WATER, SKY_Y=ZONE.SKY_Y;
+const SCALE_MIN=0.6, SCALE_MAX=1.6, FORBID_TOL=0.6;
+const REASON_TEXT={bounds:'意象超出卷面边缘',sky:'天空是留白 · 不宜摆放',forbidden:'此处是不可改动的画面 · 换个位置',
+  fixed:'此处已有原图之物 · 换个位置',region:'舟须在水，树亭碑梅石须在岸',overlap:'与旁边的意象太挤了 · 留些空白'};
 const SUN={xp:62.1,yp:28.0,r:84};
 SUN.x=SUN.xp/100*W; SUN.y=SUN.yp/100*H;
 const RAM={xp:76.6,yp:30.0};
@@ -192,8 +202,8 @@ const POOL={
   pav:[[37.8,62.2],[58.6,78.0],[52.4,61.6],[48.6,79.6],[85.8,64.2],[92.2,63.8]],
   stele:[[39.6,65.6],[48.0,82.0],[55.6,83.4],[60.8,83.8],[41.8,86.6],[34.8,84.2],[44.8,86.6],[66.6,84.0],[85.2,67.2],[91.0,67.4],[95.2,67.4],[84.2,82.8],[88.4,83.0],[91.8,84.2],[94.6,80.6],[8.8,76.2],[72.0,85.0],[33.2,86.4]]
 };
-const TYPE_LABEL={boat:'一叶小舟',tree:'一株松',pav:'一座小亭',stele:'一方石碑',text:'江面题跋'};
-const TYPE_SHORT={boat:'小舟',tree:'松树',pav:'小亭',stele:'石碑',text:'题跋'};
+const TYPE_LABEL={boat:'一叶小舟',tree:'一株松',pav:'一座小亭',stele:'一方石碑',rock:'一块山石',plum:'一树梅花',text:'江面题跋'};
+const TYPE_SHORT={boat:'小舟',tree:'松树',pav:'小亭',stele:'石碑',rock:'山石',plum:'梅花',text:'题跋'};
 /* 江面留言区竖排题跋格位（世界坐标，宽 68 高 56，在 x30–65 y60–88 内，避让原图渔舟与锚点） */
 const SLOTS=[[1687,769],[1991,768],[2179,945],[2552,950],[1667,1073],[164,1319],[332,1319],[500,1319],[668,1319],[836,1319],[2007,1298],[2146,1298],[2318,1298],[3056,1298],[3228,1298],[3400,1298]];
 const SLOT_W=128, SLOT_H=106;
@@ -249,6 +259,9 @@ function normalize(it,i){
   o.stamp=Array.isArray(o.stamp)?o.stamp.slice():(Array.isArray(o.praises)?o.praises.slice():[]);
   o.chant=o.chant&&o.chant.replyTo?{replyTo:String(o.chant.replyTo),seq:o.chant.seq||1}:null;
   o.pos=(o.pos&&typeof o.pos.x==='number')?o.pos:null;
+  o.spriteId=o.spriteId||null;
+  o.scale=Math.max(SCALE_MIN,Math.min(SCALE_MAX,Number(o.scale)||1));
+  o.rotation=Number(o.rotation)||0;
   o.mine=!!o.mine; o.hidden=!!o.hidden;
   delete o.praises;
   return o;
@@ -410,9 +423,9 @@ const Api={
     return s;
   },
   /* 卷主/访客扩展（向后兼容新增，不改旧签名） */
-  async moveLetter(id,seg,x,y){
+  async moveLetter(id,seg,x,y,opt){
     return apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters/'+encodeURIComponent(id)+'/pos',
-      {method:'POST',body:{seg:seg,x:x,y:y}});
+      {method:'POST',body:Object.assign({seg:seg,x:x,y:y},opt||{})});
   },
   async hideLetter(id,hidden){
     return apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters/'+encodeURIComponent(id)+'/hide',
@@ -451,17 +464,20 @@ function computeLayout(list){
   const map={};
   let seg=0,used={boat:0,tree:0,pav:0,stele:0},slot=0;
   for(const L of order){
-    if(L.pos){map[L.id]={seg:L.pos.seg|0,kind:L.pos.kind,type:L.pos.type,x:L.pos.x,y:L.pos.y,idx:L.pos.idx|0};continue}
+    if(L.pos){map[L.id]={seg:L.pos.seg|0,kind:L.pos.kind,type:L.pos.type,x:L.pos.x,y:L.pos.y,idx:L.pos.idx|0,
+      scale:L.scale||1,spriteId:L.spriteId||null};continue}
     const t=typeOf(L.id);
     for(;;){
       if(used[t]<POOL[t].length){
         const a=POOL[t][used[t]++];
-        map[L.id]={seg,kind:'anchor',type:t,x:a[0]/100*W,y:a[1]/100*H,idx:used[t]-1};
+        map[L.id]={seg,kind:'anchor',type:t,x:a[0]/100*W,y:a[1]/100*H,idx:used[t]-1,
+          scale:L.scale||1,spriteId:L.spriteId||null};
         break;
       }
       if(slot<SLOTS.length){
         const s=SLOTS[slot++];
-        map[L.id]={seg,kind:'text',type:t,x:s[0],y:s[1],idx:slot-1};
+        map[L.id]={seg,kind:'text',type:t,x:s[0],y:s[1],idx:slot-1,
+          scale:L.scale||1,spriteId:L.spriteId||null};
         break;
       }
       seg++;used={boat:0,tree:0,pav:0,stele:0};slot=0;
@@ -482,6 +498,7 @@ function recomputeLayout(){
     buckets[k].sort((a,b)=>(b.s.y-a.s.y)||(a.s.kind==='text'?1:-1)); // 远者先画（y 小在上），文本最后
   }
   segLetters=buckets;
+  preloadSprites();
   return Math.max(1,maxSeg+1);
 }
 function recomputeLayoutKeep(dragL){
@@ -490,6 +507,10 @@ function recomputeLayoutKeep(dragL){
 }
 function kindOfSite(s){return s.kind==='text'?'text':s.type}
 function siteRect(s){
+  if(s.kind==='sprite'||s.spriteId){
+    const w=spriteW(s.type,s.scale,s.y);
+    return {x:s.x-w/2,y:s.y-w,w:w,h:w};
+  }
   switch(s.kind==='text'?'text':s.type){
     case 'boat':return {x:s.x-36*K,y:s.y-34*K,w:72*K,h:44*K};
     case 'tree':return {x:s.x-22*K,y:s.y-58*K,w:44*K,h:64*K};
@@ -497,6 +518,44 @@ function siteRect(s){
     case 'stele':return {x:s.x-17*K,y:s.y-36*K,w:34*K,h:40*K};
     default:return {x:s.x-4,y:s.y-4,w:SLOT_W+8,h:SLOT_H+8};
   }
+}
+
+/* ================= 意象落点规则（与 server/server.py 的 landing_ok 同构） =================
+   基座在底部中心，AABB 宽高比 1:1；坐标用世界像素；分区用整图百分比换算。 */
+function depthOf(v){return 0.75+0.25*Math.max(0,Math.min(1,(v-0.55)/0.40))}
+function clampScale(v){v=Number(v);return isNaN(v)?1:Math.max(SCALE_MIN,Math.min(SCALE_MAX,v))}
+function spriteW(type,scale,y){return (ZONE.BASE_W[type]||80)*clampScale(scale||1)*depthOf(y/H)}
+function footprintPx(type,scale,x,y){const w=spriteW(type,scale,y);return {x0:x-w/2,x1:x+w/2,y0:y-w,y1:y,w:w}}
+function pctRect(r,tol){tol=tol||0;return [r[0]/100*W-tol*W/100,r[1]/100*W+tol*W/100,r[2]/100*H-tol*H/100,r[3]/100*H+tol*H/100]}
+function rectsHit(a,b){return a[0]<=b[1]&&a[1]>=b[0]&&a[2]<=b[3]&&a[3]>=b[2]}
+function rectGap(a,b){const dx=Math.max(b[0]-a[1],a[0]-b[1],0),dy=Math.max(b[2]-a[3],a[2]-b[3],0);return (dx*dx+dy*dy)**0.5}
+function rect4(r){return [r.x0,r.x1,r.y0,r.y1]}
+/* others：同段其他未隐藏、非题跋意象的 {type,scale,x,y} 数组 */
+function landingOk(type,seg,x,y,scale,others){
+  if(!ZONE.BASE_W[type])return {ok:false,reason:'region'};
+  const a=rect4(footprintPx(type,scale,x,y));
+  if(a[0]<0||a[1]>W||a[2]<0||a[3]>H)return {ok:false,reason:'bounds'};
+  if(a[2]<SKY_Y/100*H)return {ok:false,reason:'sky'};
+  if(seg===0){
+    if(ZONE.FORBID.some(r=>rectsHit(a,pctRect(r,FORBID_TOL))))return {ok:false,reason:'forbidden'};
+    if(FIXED.some(r=>rectsHit(a,pctRect(r))))return {ok:false,reason:'fixed'};
+  }
+  const zones=(type==='boat')?WATER:LAND;
+  if(!zones.some(r=>{const z=pctRect(r);return a[0]>=z[0]&&a[1]<=z[1]&&a[2]>=z[2]&&a[3]<=z[3]}))
+    return {ok:false,reason:'region'};
+  const half=(a[1]-a[0])/2;
+  for(const o of (others||[])){
+    if(rectGap(a,rect4(footprintPx(o.type,o.scale,o.x,o.y)))<half)return {ok:false,reason:'overlap'};
+  }
+  return {ok:true,reason:'ok'};
+}
+function siteOthers(seg,skipId){
+  const out=[];
+  for(const L of lettersList){
+    if(!L._site||L.id===skipId||L.hidden||L._site.seg!==seg||L._site.kind==='text')continue;
+    out.push({type:L._site.type,scale:L.scale||1,x:L._site.x,y:L._site.y});
+  }
+  return out;
 }
 function inForbidden(lx,ly){ // 原图段局部坐标 → 是否落在禁区内
   const px=lx/W*100, py=ly/H*100;
@@ -1214,7 +1273,14 @@ function drawLetterSeals(ctx,L,s){
     if(st.length>4){ctx.save();ctx.fillStyle=SEAL;ctx.font='15px '+FONT;ctx.fillText('+'+(st.length-4),s.x+8+mx*16,s.y+SLOT_H+13);ctx.restore()}
     return;
   }
-  const off=SEAL_OFF[s.type], sx=s.x+off[0]*K, sy=s.y+off[1]*K, sz=off[2]*K;
+  let sx,sy,sz;
+  if(s.kind==='sprite'||s.spriteId){
+    const w=spriteW(s.type,s.scale||1,s.y);
+    sz=clamp(w*0.16,12,30); sx=s.x+w*0.36-sz*0.1; sy=s.y-sz*1.35;
+  }else{
+    const off=SEAL_OFF[s.type]||SEAL_OFF.tree;
+    sx=s.x+off[0]*K; sy=s.y+off[1]*K; sz=off[2]*K;
+  }
   drawSealMark(ctx,sx,sy,sz,L.seal,L.custom,0.03,0.94);
   const st=L.stamp||[]; const mx=Math.min(4,st.length);
   for(let i=0;i<mx;i++)drawSealBox(ctx,sx+sz+0.8+i*(sz*0.82),sy+sz*0.26,sz*0.76,'賞',0.02,0.88);
@@ -1224,27 +1290,82 @@ function drawLetterSeals(ctx,L,s){
   }
 }
 
+/* ---- 意象定制：外部 sprite 图（site/sprites/<id>.png）----
+   README 红线例外：仅意象 sprite 允许外部图片文件；加载失败/缺图时回落程序化占位。 */
+const spriteCache={};
+function getSprite(id){
+  if(!id)return null;
+  let sp=spriteCache[id];
+  if(sp)return sp;
+  sp={img:new Image(),ready:false,failed:false};
+  sp.img.onload=()=>{sp.ready=sp.img.naturalWidth>0;sp.failed=!sp.ready};
+  sp.img.onerror=()=>{sp.failed=true;sp.ready=false};
+  sp.img.src='sprites/'+encodeURIComponent(id)+'.png';
+  if(sp.img.complete&&sp.img.naturalWidth)sp.ready=true;
+  spriteCache[id]=sp;
+  return sp;
+}
+function preloadSprites(){
+  for(const L of lettersList){ if(L.spriteId) getSprite(L.spriteId); }
+}
+function drawSpritePlaceholder(ctx,w,label){
+  ctx.save();
+  ctx.fillStyle='rgba(236,220,190,.50)';
+  roundRect(ctx,-w/2,-w,w,w,Math.max(4,w*0.06)); ctx.fill();
+  ctx.setLineDash([5,4]); ctx.strokeStyle='rgba(96,74,42,.72)'; ctx.lineWidth=1.6; ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='rgba(62,46,26,.86)';
+  ctx.font='600 '+Math.max(10,w*0.15)+'px '+FONT;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(label||'意象',0,-w/2);
+  ctx.restore();
+}
+function drawSprite(ctx,s,p){
+  const w=spriteW(s.type,s.scale||1,s.y);
+  if(p<1){ctx.save();ctx.scale(w/110,w/110);drawGrowFx(ctx,p);ctx.restore()}
+  const sp=getSprite(s.spriteId);
+  if(sp&&sp.ready){
+    try{ctx.drawImage(sp.img,-w/2,-w,w,w)}catch(e){drawSpritePlaceholder(ctx,w,TYPE_SHORT[s.type]||'意象')}
+  }else{
+    drawSpritePlaceholder(ctx,w,TYPE_SHORT[s.type]||'意象');
+  }
+}
 function drawElement(ctx,it,now,opts){
   const L=it.L, s=it.s;
   const p=growP(L,now);
   const bp=breathPhase();
-  const dragging=elemDrag&&elemDrag.L===L&&elemDrag.moved>=8;
+  const dragging=elemDrag&&elemDrag.L===L&&elemDrag.lifted;
   ctx.save();
   ctx.translate(s.x,s.y+bp*breathPx(BREATH_NEAR.dy));
+  if(dragging){
+    const fp=footprintPx(s.type,s.scale||1,s.x,s.y);
+    const res=landingOk(s.type,s.seg,s.x,s.y,s.scale||1,siteOthers(s.seg,L.id));
+    ctx.save();
+    ctx.setLineDash([6/cam.scale,4/cam.scale]);
+    ctx.lineWidth=2/cam.scale;
+    ctx.strokeStyle=res.ok?'rgba(72,160,88,.95)':'rgba(190,66,44,.95)';
+    ctx.strokeRect(fp.x0-s.x,fp.y0-s.y,fp.x1-fp.x0,fp.y1-fp.y0);
+    ctx.restore();
+  }
   const bs=(1+bp*BREATH_NEAR.scale)*(dragging?1.06:1);
   ctx.scale(bs,bs);
   if(dragging){
     ctx.save(); ctx.fillStyle='rgba(40,30,18,.30)';
-    ctx.beginPath(); ctx.ellipse(0,6,34,7,0,0,TAU); ctx.fill(); ctx.restore();
+    const er=s.spriteId?spriteW(s.type,s.scale||1,s.y)*0.32:34;
+    ctx.beginPath(); ctx.ellipse(0,6,er,er*0.2,0,0,TAU); ctx.fill(); ctx.restore();
   }
-  ctx.save(); ctx.scale(K,K);
-  if(p<1)drawGrowFx(ctx,p);
-  const pp=p>=1?1:clamp((p-0.30)/0.70,0,1);
-  if(s.type==='boat')drawBoat(ctx,L,pp,now);
-  else if(s.type==='tree')drawTree(ctx,L,pp,now);
-  else if(s.type==='pav')drawPav(ctx,L,pp,now);
-  else drawStele(ctx,L,pp,now);
-  ctx.restore();
+  if(s.spriteId){
+    drawSprite(ctx,s,p);
+  }else{
+    ctx.save(); ctx.scale(K,K);
+    if(p<1)drawGrowFx(ctx,p);
+    const pp=p>=1?1:clamp((p-0.30)/0.70,0,1);
+    if(s.type==='boat')drawBoat(ctx,L,pp,now);
+    else if(s.type==='tree')drawTree(ctx,L,pp,now);
+    else if(s.type==='pav')drawPav(ctx,L,pp,now);
+    else drawStele(ctx,L,pp,now);
+    ctx.restore();
+  }
   if(p>0.9){ctx.save();ctx.translate(-s.x,-s.y);drawLetterSeals(ctx,L,s);ctx.restore()}
   ctx.restore();
   /* 金色潮汐扫过时逐件轻亮一次 */
@@ -1413,10 +1534,35 @@ function paintScene(ctx, c, vw, vh, now, k, opts){
 /* ================= 指针 / 相机手势 / 游山 ================= */
 const ptrs=new Map();
 let drag={on:false,x:0,y:0,camx:0,camy:0,moved:0,t:0};
-let elemDrag=null; /* 卷主拖动意象 */
+let elemDrag=null;   /* 卷主长按拎起后的意象 */
+let elemPress=null;  /* 按下待长按的意象 */
+let pressTimer=null;
 let pinch={on:false,dist:0,scale:1};
 let tour={on:false,last:0};
 function tourStop(){if(tour.on){tour.on=false;tour.last=0;$('#bTour').classList.remove('on')}}
+function rollbackElem(ep){
+  const L=ep.L,s=L._site;if(!s)return;
+  L.pos={seg:ep.seg,kind:s.kind,type:s.type,x:ep.ox,y:ep.oy,idx:s.idx,custom:!!ep.wasCustom,
+    scale:L.scale||1,spriteId:L.spriteId||null};
+  nSegs=recomputeLayout();
+}
+function pressCancel(){
+  if(pressTimer){clearTimeout(pressTimer);pressTimer=null}
+  if(elemPress){
+    const ep=elemPress;elemPress=null;
+    if(ep.lifted)rollbackElem(ep);
+  }
+  elemDrag=null;
+}
+function tryLift(){
+  pressTimer=null;
+  if(!elemPress||elemPress.lifted||!elemPress.L._site||drag.moved>=8)return;
+  elemPress.wasCustom=!!(elemPress.L.pos&&elemPress.L.pos.custom);
+  elemPress.lifted=true;
+  elemDrag={L:elemPress.L,lifted:true,moved:0};
+  if(navigator.vibrate){try{navigator.vibrate(12)}catch(e){}}
+  toast('拎起来了 · 拖到想放的位置');
+}
 stage.addEventListener('pointerdown',e=>{
   tourStop();
   if(zeroState)return;
@@ -1425,16 +1571,24 @@ stage.addEventListener('pointerdown',e=>{
     stampDrag.active=true;stampDrag.sx=e.clientX;stampDrag.sy=e.clientY;
     return;
   }
+  if(ptrs.size===2){ /* 第二指落下：放弃长按/拎起，转双指相机缩放 */
+    pressCancel(); drag.on=false;
+    const arr=Array.from(ptrs.values());
+    pinch.on=true;pinch.dist=Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y);
+    pinch.scale=cam.scale;
+    return;
+  }
   if(ptrs.size===1){
     drag={on:true,x:e.clientX,y:e.clientY,camx:cam.x,camy:cam.y,moved:0,t:Date.now()};
     if(ScrollCtx.server&&ScrollCtx.role==='owner'){
       const L=hitLetter(e.clientX,e.clientY);
-      if(L&&L._site)elemDrag={L:L,sx:e.clientX,sy:e.clientY,ox:L._site.x,oy:L._site.y,seg:L._site.seg,moved:0};
+      if(L&&L._site){
+        elemPress={L:L,sx:e.clientX,sy:e.clientY,ox:L._site.x,oy:L._site.y,seg:L._site.seg,
+          lifted:false,wasCustom:!!(L.pos&&L.pos.custom)};
+        if(pressTimer)clearTimeout(pressTimer);
+        pressTimer=setTimeout(tryLift,350);
+      }
     }
-  }else if(ptrs.size===2){
-    const arr=Array.from(ptrs.values());
-    pinch.on=true;pinch.dist=Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y);
-    pinch.scale=cam.scale;drag.on=false;
   }
 });
 stage.addEventListener('pointermove',e=>{
@@ -1450,16 +1604,15 @@ stage.addEventListener('pointermove',e=>{
   if(drag.on){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     drag.moved=Math.max(drag.moved,Math.hypot(dx,dy));
-    if(elemDrag){
+    if(elemPress&&elemPress.lifted&&elemDrag){
       elemDrag.moved=drag.moved;
-      if(drag.moved>=8){
-        const s=elemDrag.L._site;
-        s.x=clamp(elemDrag.ox+dx/cam.scale,0,W);
-        s.y=clamp(elemDrag.oy+dy/cam.scale,0,H);
-        nSegs=recomputeLayoutKeep(elemDrag.L);
-        return;
-      }
+      const s=elemPress.L._site;
+      s.x=clamp(elemPress.ox+dx/cam.scale,0,W);
+      s.y=clamp(elemPress.oy+dy/cam.scale,0,H);
+      nSegs=recomputeLayoutKeep(elemPress.L);
+      return;
     }
+    if(elemPress&&drag.moved>=8)pressCancel();  /* 未长按就划动 → 相机手势 */
     cam.x=drag.camx-dx/cam.scale;cam.y=drag.camy-dy/cam.scale;
     clampCam();
   }
@@ -1474,31 +1627,41 @@ function pointerEnd(e){
     return;
   }
   if(pinch.on&&ptrs.size<2)pinch.on=false;
+  if(pressTimer){clearTimeout(pressTimer);pressTimer=null}
   if(drag.on&&ptrs.size===0){
     drag.on=false;
-    if(elemDrag&&elemDrag.moved>=8){
-      const ed=elemDrag;elemDrag=null;
-      const s=ed.L._site;
-      if(s.seg===0&&inForbidden(s.x,s.y)){
-        ed.L.pos={seg:ed.seg,kind:s.kind,type:s.type,x:ed.ox,y:ed.oy,idx:s.idx,custom:true};
-        nSegs=recomputeLayout();
-        toast('此处是留白 · 不宜摆放');
-      }else{
-        Api.moveLetter(ed.L.id,s.seg,s.x,s.y)
-          .then(()=>toast('已摆好 · 位置只属于这幅卷'))
-          .catch(err=>{
-            ed.L.pos={seg:ed.seg,kind:s.kind,type:s.type,x:ed.ox,y:ed.oy,idx:s.idx,custom:true};
-            nSegs=recomputeLayout();toast(err.message);
-          });
+    if(elemPress){
+      const ep=elemPress;elemPress=null;
+      if(ep.lifted){
+        elemDrag=null;
+        const L=ep.L,s=L._site;
+        const res=landingOk(s.type,s.seg,s.x,s.y,L.scale||1,siteOthers(s.seg,L.id));
+        if(!res.ok){
+          rollbackElem(ep);
+          toast(REASON_TEXT[res.reason]||'此处落不得这一物');
+        }else{
+          Api.moveLetter(L.id,s.seg,s.x,s.y)
+            .then(()=>toast('已摆好 · 位置只属于这幅卷'))
+            .catch(err=>{rollbackElem(ep);toast(err.message)});
+        }
+        return;
       }
-      return;
     }
     elemDrag=null;
     if(drag.moved<8&&Date.now()-drag.t<420)handleTap(drag.x,drag.y);
   }
 }
 stage.addEventListener('pointerup',pointerEnd);
-stage.addEventListener('pointercancel',pointerEnd);
+stage.addEventListener('pointercancel',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.delete(e.pointerId);
+  if(pressTimer){clearTimeout(pressTimer);pressTimer=null}
+  if(elemPress&&elemPress.lifted){const ep=elemPress;elemPress=null;elemDrag=null;rollbackElem(ep);toast('已放回原处')}
+  else elemPress=null;
+  drag.on=false;elemDrag=null;
+  if(pinch.on&&ptrs.size<2)pinch.on=false;
+  stampDrag.active=false;
+});
 stage.addEventListener('wheel',e=>{
   if(zeroState)return;
   if(e.ctrlKey){e.preventDefault();zoomAt(e.clientX,e.clientY,cam.scale*(1-e.deltaY*0.002))}
@@ -1545,6 +1708,7 @@ function openPop(L){
   }else ch.style.display='none';
   const own=!!L.mine||L.author==='我';
   const isOwner=ScrollCtx.server&&ScrollCtx.role==='owner';
+  $('#pReset').style.display=(isOwner&&L.pos&&L.pos.custom)?'':'none';
   $('#pHide').style.display=isOwner?'':'none';
   $('#pHide').textContent=L.hidden?'显现':'隐藏';
   $('#pDelete').style.display=isOwner?'':'none';
@@ -1555,6 +1719,19 @@ function openPop(L){
 function closePop(){$('#pop').classList.remove('show');popLetter=null}
 function closeAllPanels(){closePop();$$('.sheet').forEach(s=>s.classList.remove('show'));$('#share').classList.remove('show')}
 $('#pClose').onclick=closePop;
+$('#pReset').onclick=async()=>{
+  if(!popLetter)return;
+  const L=popLetter;
+  try{
+    const j=await Api.moveLetter(L.id,0,0,0,{reset:true});
+    if(j&&j.letter){
+      L.pos=j.letter.pos;L.pos.custom=false;
+      if(j.letter.scale!=null)L.scale=j.letter.scale;
+    }
+    nSegs=recomputeLayout();closePop();
+    toast('已归到原来的位置');
+  }catch(e){toast(e.message)}
+};
 $('#pPraise').onclick=async()=>{
   if(!popLetter)return;
   const L=await Api.praise(popLetter.id,'我');
@@ -1727,7 +1904,7 @@ async function renderScrollTools(){
         toast(ScrollCtx.guestbookOpen?'留言入口已开启':'留言入口已关闭')}
       catch(e){toast(e.message)}
     });
-    mk('拖动卷面意象即可摆放',()=>toast('按住任意舟、树、亭、碑拖动，松手落位'));
+    mk('长按意象可拎起摆放',()=>toast('按住任意舟、树、亭、碑约半秒拎起，拖到想放的位置松手 · 点已摆放的意象可「归位」'));
     mk('生成/重置恢复码',async()=>{
       try{
         const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/recovery-code',{method:'POST',body:{}});
@@ -2436,6 +2613,7 @@ window.__ql={
   get zeroDone(){return zeroDoneFlag},
   get zeroState(){return zeroState},
   cam,w2s,s2w,fitScale,focusOn,TREASURES,qrMatrix,startZero,toast,breathPhase,
+  landingOk,depthOf,spriteW,preloadSprites,
   forceNight(v){forceNight=!!v},
   fill(n){
     for(let i=0;i<n;i++){
