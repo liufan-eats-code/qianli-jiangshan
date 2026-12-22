@@ -78,7 +78,7 @@ def main():
         # 访客不能摆放/开关；卷主可以，禁区拒绝
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", guest,
                        {"seg": 0, "x": 1000, "y": 1000})
-        assert code == 403
+        assert code == 404  # 访客调用卷主接口统一 404
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
                        {"seg": 0, "x": 0.621 * 4096, "y": 0.28 * 1462})
         assert code == 400, "红日禁区"
@@ -99,7 +99,7 @@ def main():
         call("POST", f"/api/scrolls/{sid}/guestbook", owner, {"open": False})
         code, _ = call("POST", f"/api/scrolls/{sid}/letters", "guest-device-00000003",
                        {"text": "还能留吗"})
-        assert code == 403
+        assert code == 403  # 留言入口关闭
         call("POST", f"/api/scrolls/{sid}/guestbook", owner, {"open": True})
         # 存入我留过的卷
         call("POST", f"/api/scrolls/{sid}/save", guest, {})
@@ -114,6 +114,36 @@ def main():
         # 删除
         code, j = call("POST", f"/api/scrolls/{sid}/letters/{lid}/delete", owner, {})
         assert j["deleted"]
+        # ---- 恢复码 ----
+        o2, n2 = "owner2-device-0000004", "newdev-device-0000005"
+        code, made2 = call("POST", "/api/scrolls", o2, {})
+        sid2, rcode = made2["scrollId"], made2["recoveryCode"]
+        assert len(rcode.replace("-", "")) == 20, rcode
+        assert not set(rcode) & set("01OIL"), rcode
+        # 码不出现在卷响应中
+        code, view = call("GET", f"/api/scrolls/{sid2}", o2)
+        assert rcode not in json.dumps(view), "恢复码泄漏到响应"
+        # 错误码
+        code, _ = call("POST", "/api/recover", n2, {"code": "AAAAA-AAAAA-AAAAA-AAAAA"})
+        assert code == 404
+        # 正确恢复：新设备成卷主，轮换新码
+        code, rec = call("POST", "/api/recover", n2, {"code": rcode.lower()})
+        assert code == 200 and rec["scrollId"] == sid2 and rec["recoveryCode"] != rcode, rec
+        code, view = call("GET", f"/api/scrolls/{sid2}", n2)
+        assert view["role"] == "owner", view
+        # 旧设备降为访客，卷主接口 404
+        code, view = call("GET", f"/api/scrolls/{sid2}", o2)
+        assert view["role"] == "visitor", view
+        code, _ = call("POST", f"/api/scrolls/{sid2}/guestbook", o2, {"open": False})
+        assert code == 404, code
+        # 旧码重复使用失效
+        code, _ = call("POST", "/api/recover", "third-device-00000006", {"code": rcode})
+        assert code == 404
+        # 找回限频：每小时 5 次
+        for i in range(6):
+            code, _ = call("POST", "/api/recover", "brute-device-00000007",
+                           {"code": "BBBBB-BBBBB-BBBBB-BBBBB"})
+        assert code == 429, code
         print("ALL API TESTS PASSED")
     finally:
         proc.terminate()

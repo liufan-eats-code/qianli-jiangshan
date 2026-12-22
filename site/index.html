@@ -120,6 +120,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#E9D2A8;font-family:
 </div></div>
 <div id="share"><img id="shareImg" alt="分享图"><div class="share-tip">长按图片保存 · 这是你此刻看到的一段山河</div><button id="shClose">×</button></div>
 <div id="poem"><div class="p"></div><div class="n"></div></div>
+<div id="codeBox" class="sheet"><div class="sheet-b">
+  <div class="sh-title" id="codeTitle">恢复码</div>
+  <div id="codeBody" style="font-family:var(--kai);font-size:15px;line-height:1.7"></div>
+  <div class="acts"><button id="codeCopy">复制</button><button id="codeOk" class="main">我已保存</button></div>
+</div></div>
 <div id="toast"></div>
 <div id="zero"><canvas id="zeroC"></canvas><div id="zeroTxt"></div><button id="zeroBack">返回长卷</button></div>
 <script>
@@ -292,6 +297,33 @@ const LocalApi={
     return s;
   }
 };
+function showRecoveryCode(code,after){
+  $('#codeTitle').textContent='你的恢复码 · 只显示这一次';
+  $('#codeBody').innerHTML='换设备或清缓存后，凭它找回这幅卷。请截图或抄下来保存，不要发给任何人。<br><b style="font-size:20px;letter-spacing:.12em">'+escT(code)+'</b>';
+  $('#codeBox').classList.add('show');
+  $('#codeCopy').onclick=async()=>{try{await navigator.clipboard.writeText(code);toast('恢复码已复制')}catch(e){toast(code)}};
+  $('#codeOk').onclick=()=>{$('#codeBox').classList.remove('show');if(after)after()};
+}
+function promptRecover(){
+  $('#codeTitle').textContent='凭恢复码找回我的卷';
+  $('#codeBody').innerHTML='输入建卷时保存的恢复码，找回后这台设备成为卷主，旧设备降为访客。<br><input id="codeInput" style="width:100%;margin-top:8px;padding:10px;font-size:16px;letter-spacing:.1em;border:1px solid #d4bf94;border-radius:6px;background:rgba(255,251,240,.6)" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off">';
+  $('#codeBox').classList.add('show');
+  $('#codeCopy').textContent='取消';
+  $('#codeCopy').onclick=()=>{$('#codeBox').classList.remove('show');$('#codeCopy').textContent='复制'};
+  $('#codeOk').textContent='找回';
+  $('#codeOk').onclick=async()=>{
+    const code=$('#codeInput').value.trim();
+    if(!code){toast('先输入恢复码');return}
+    try{
+      const j=await apiFetch('/api/recover',{method:'POST',body:{code:code}});
+      $('#codeOk').textContent='我已保存';$('#codeCopy').textContent='复制';
+      if(j.recoveryCode){
+        showRecoveryCode(j.recoveryCode,()=>{location.search='?s='+encodeURIComponent(j.scrollId)});
+        toast('已找回 · 这是新的恢复码，旧码已失效');
+      }else location.search='?s='+encodeURIComponent(j.scrollId);
+    }catch(e){toast(e.message)}
+  };
+}
 const Api={
   async list(){
     if(location.protocol==='file:')return LocalApi.list();
@@ -303,6 +335,7 @@ const Api={
         if(!sess.myScrollId){
           const made=await apiFetch('/api/scrolls',{method:'POST',body:{}});
           ScrollCtx.myScrollId=made.scrollId;
+          if(made.recoveryCode)setTimeout(()=>showRecoveryCode(made.recoveryCode),600);
         }
         sid=ScrollCtx.myScrollId;
         history.replaceState(null,'','?s='+encodeURIComponent(sid));
@@ -1632,15 +1665,22 @@ async function renderScrollTools(){
       catch(e){toast(e.message)}
     });
     mk('拖动卷面意象即可摆放',()=>toast('按住任意舟、树、亭、碑拖动，松手落位'));
+    mk('生成/重置恢复码',async()=>{
+      try{
+        const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/recovery-code',{method:'POST',body:{}});
+        $('#mine').classList.remove('show');showRecoveryCode(j.recoveryCode);
+      }catch(e){toast(e.message)}
+    });
   }else{
     mk(ScrollCtx.saved?'已存入我留过的卷':'存入我留过的卷',async()=>{
       try{await Api.saveScroll();renderScrollTools();toast('已存入 · 下次从「我的卷」回访')}
       catch(e){toast(e.message)}
     });
+    mk('凭恢复码找回我的卷',()=>{$('#mine').classList.remove('show');promptRecover()});
     mk('去我的卷',async()=>{
       try{
         let sid=ScrollCtx.myScrollId;
-        if(!sid){const j=await apiFetch('/api/scrolls',{method:'POST',body:{}});sid=j.scrollId}
+        if(!sid){const j=await apiFetch('/api/scrolls',{method:'POST',body:{}});sid=j.scrollId;if(j.recoveryCode){showRecoveryCode(j.recoveryCode,()=>{location.search='?s='+encodeURIComponent(sid)});return}}
         location.search='?s='+encodeURIComponent(sid);
       }catch(e){toast(e.message)}
     });

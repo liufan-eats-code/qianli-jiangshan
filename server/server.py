@@ -89,10 +89,58 @@ CREATE TABLE IF NOT EXISTS visits(
 """
 
 _lock = threading.Lock()
+
+def _migrate():
+    cols = {r[1] for r in _db.execute("PRAGMA table_info(scrolls)")}
+    for col in ("recovery_salt", "recovery_hash", "recovery_lookup"):
+        if col not in cols:
+            _db.execute(f"ALTER TABLE scrolls ADD COLUMN {col} TEXT")
+    _db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_scrolls_recovery "
+                "ON scrolls(recovery_lookup) WHERE recovery_lookup IS NOT NULL")
+    _db.execute("CREATE TABLE IF NOT EXISTS rate_events("
+                "kind TEXT NOT NULL, key_hash TEXT NOT NULL, created_at INTEGER NOT NULL)")
+    _db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    _db.commit()
+
 _db = sqlite3.connect(DB_PATH, check_same_thread=False)
 _db.row_factory = sqlite3.Row
 _db.executescript(SCHEMA)
 _db.commit()
+_migrate()
+
+
+def _meta_salt():
+    row = _db.execute("SELECT v FROM meta WHERE k='ip_salt'").fetchone()
+    if row:
+        return row[0]
+    salt = secrets.token_hex(16)
+    with _lock:
+        _db.execute("INSERT OR IGNORE INTO meta(k,v) VALUES('ip_salt',?)", (salt,))
+        _db.commit()
+    return _db.execute("SELECT v FROM meta WHERE k='ip_salt'").fetchone()[0]
+
+
+def hash_key(value):
+    return hashlib.sha256((_meta_salt() + "|" + value).encode()).hexdigest()
+
+
+def rate_limited(kind, keys, limit, window_ms):
+    since = now_ms() - window_ms
+    for k in keys:
+        cnt = _db.execute(
+            "SELECT COUNT(*) c FROM rate_events WHERE kind=? AND key_hash=? AND created_at>=?",
+            (kind, k, since)).fetchone()["c"]
+        if cnt >= limit:
+            return True
+    return False
+
+
+def rate_record(kind, keys):
+    with _lock:
+        for k in keys:
+            _db.execute("INSERT INTO rate_events(kind,key_hash,created_at) VALUES(?,?,?)",
+                        (kind, k, now_ms()))
+        _db.commit()
 
 
 def now_ms():
@@ -197,6 +245,32 @@ def get_or_create_user(device_id):
         return _db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
 
 
+RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 去掉 0/O/1/I/L 等易混字符
+
+
+def gen_recovery_code():
+    raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(20))
+    return "-".join(raw[i:i + 5] for i in range(0, 20, 5))
+
+
+def _norm_code(code):
+    return re.sub(r"[^A-Z0-9]", "", str(code).upper())
+
+
+def set_recovery_code(scroll_id):
+    """生成并保存恢复码的加盐哈希，返回明文（仅此一次展示）。"""
+    code = gen_recovery_code()
+    norm = _norm_code(code)
+    salt = secrets.token_hex(16)
+    digest = hashlib.sha256((salt + "|" + norm).encode()).hexdigest()
+    lookup = hashlib.sha256(norm.encode()).hexdigest()
+    with _lock:
+        _db.execute("UPDATE scrolls SET recovery_salt=?, recovery_hash=?, recovery_lookup=? "
+                    "WHERE id=?", (salt, digest, lookup, scroll_id))
+        _db.commit()
+    return code
+
+
 def my_scroll(user_id, create=False):
     row = _db.execute("SELECT * FROM scrolls WHERE owner_id=?", (user_id,)).fetchone()
     if row or not create:
@@ -206,7 +280,10 @@ def my_scroll(user_id, create=False):
         _db.execute("INSERT INTO scrolls(id,owner_id,created_at,updated_at) VALUES(?,?,?,?)",
                     (sid, user_id, now_ms(), now_ms()))
         _db.commit()
-    return _db.execute("SELECT * FROM scrolls WHERE id=?", (sid,)).fetchone()
+    row = _db.execute("SELECT * FROM scrolls WHERE id=?", (sid,)).fetchone()
+    row = dict(row)
+    row["_recovery_code"] = set_recovery_code(sid)
+    return row
 
 
 def letter_json(r, praises, my_id):
@@ -247,6 +324,13 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(n).decode() or "{}")
         except Exception:
             return {}
+
+    def client_ip(self):
+        if os.environ.get("TRUST_PROXY") == "1":
+            xff = self.headers.get("X-Forwarded-For", "")
+            if xff:
+                return xff.split(",")[0].strip()
+        return self.client_address[0]
 
     def user(self):
         return get_or_create_user(self.headers.get("X-Device-Id", ""))
@@ -360,7 +444,18 @@ class Handler(BaseHTTPRequestHandler):
         body = self.read_json()
         if u.path == "/api/scrolls" and method == "POST":
             sc = my_scroll(user["id"], create=True)
-            return self.send_json({"scrollId": sc["id"]})
+            out = {"scrollId": sc["id"]}
+            if isinstance(sc, dict) and sc.get("_recovery_code"):
+                out["recoveryCode"] = sc["_recovery_code"]  # 只展示一次
+            return self.send_json(out)
+        if u.path == "/api/recover" and method == "POST":
+            return self.act_recover(user, body)
+        m = re.fullmatch(r"/api/scrolls/([\w\-]+)/recovery-code", u.path)
+        if m and method == "POST":
+            sc = _db.execute("SELECT * FROM scrolls WHERE id=?", (m.group(1),)).fetchone()
+            if not sc or sc["owner_id"] != user["id"]:
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"recoveryCode": set_recovery_code(sc["id"])})
         m = re.fullmatch(r"/api/scrolls/([\w\-]+)/(letters|praise|stamps|save|zero-played|guestbook)", u.path)
         if m and method == "POST":
             sid, action = m.group(1), m.group(2)
@@ -375,9 +470,39 @@ class Handler(BaseHTTPRequestHandler):
             if not sc:
                 return self.send_json({"error": "这幅卷不存在"}, 404)
             if sc["owner_id"] != user["id"]:
-                return self.send_json({"error": "只有卷主可以摆放或管理卷内意象"}, 403)
+                return self.send_json({"error": "not found"}, 404)
             return getattr(self, "owner_" + action)(sc, lid, body)
         self.send_json({"error": "not found"}, 404)
+
+    def act_recover(self, user, body):
+        keys = [hash_key("dev:" + self.headers.get("X-Device-Id", "")),
+                hash_key("ip:" + self.client_ip())]
+        if rate_limited("recover", keys, 5, 3600_000):
+            return self.send_json({"error": "尝试太频繁，请一小时后再试"}, 429)
+        rate_record("recover", keys)
+        norm = _norm_code(body.get("code", ""))
+        if len(norm) < 16:
+            return self.send_json({"error": "恢复码不正确"}, 404)
+        lookup = hashlib.sha256(norm.encode()).hexdigest()
+        sc = _db.execute("SELECT * FROM scrolls WHERE recovery_lookup=?", (lookup,)).fetchone()
+        if not sc or not sc["recovery_hash"]:
+            return self.send_json({"error": "恢复码不正确"}, 404)
+        digest = hashlib.sha256((sc["recovery_salt"] + "|" + norm).encode()).hexdigest()
+        if not hmac.compare_digest(digest, sc["recovery_hash"]):
+            return self.send_json({"error": "恢复码不正确"}, 404)
+        if sc["owner_id"] == user["id"]:
+            return self.send_json({"scrollId": sc["id"], "alreadyOwner": True})
+        mine = my_scroll(user["id"])
+        if mine:
+            return self.send_json(
+                {"error": "这台设备已有自己的卷，先用无痕窗口或清缓存后再找回"}, 409)
+        with _lock:
+            _db.execute("UPDATE scrolls SET owner_id=?, updated_at=? WHERE id=?",
+                        (user["id"], now_ms(), sc["id"]))
+            _db.commit()
+        # 轮换恢复码：旧码立即失效，新码只展示一次
+        new_code = set_recovery_code(sc["id"])
+        return self.send_json({"scrollId": sc["id"], "recoveryCode": new_code})
 
     # ---- visitor/owner actions ----
     def act_letters(self, sc, user, body):
@@ -477,7 +602,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def act_guestbook(self, sc, user, body):
         if sc["owner_id"] != user["id"]:
-            return self.send_json({"error": "只有卷主可以开关留言入口"}, 403)
+            return self.send_json({"error": "not found"}, 404)
         open_ = 1 if body.get("open") else 0
         with _lock:
             _db.execute("UPDATE scrolls SET guestbook_open=?, updated_at=? WHERE id=?",
