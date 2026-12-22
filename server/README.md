@@ -13,8 +13,10 @@ python3 tests/test_api.py         # 接口回归
 ## 身份（C 方案：匿名设备标识）
 
 前端首次打开生成 128 位随机 deviceId 存 localStorage，请求头 `X-Device-Id`；
-服务端只存 SHA-256。无注册、无门槛；换设备或清缓存即失去原卷（卷还在，
-但找不回卷主身份）。上线前请在页面上明示这一点。
+服务端只存 SHA-256。无注册、无门槛；换设备或清缓存后凭**恢复码**找回：建卷时生成 20 位去易混字符恢复码，
+只展示一次，服务端只存加盐哈希；找回后卷主绑定新设备、旧设备降为访客、
+恢复码轮换（旧码失效）。找回接口按 IP 与设备限频每小时 5 次。
+卷主可在「我的卷」里生成/重置恢复码。
 
 ## 环境变量
 
@@ -24,12 +26,18 @@ python3 tests/test_api.py         # 接口回归
 | `QIANLI_DB` | `server/qianli.db` | SQLite 路径，部署时放持久卷并定期备份 |
 | `QIANLI_SITE` | `../site` | 前端目录 |
 | `DAILY_LIMIT` | 3 | 每访客每卷每日留言上限（唱和计入，卷主不限） |
+| `IP_SCROLL_DAILY_LIMIT` | 10 | 同 IP 每卷每日留言上限 |
+| `IP_DAILY_LIMIT` | 30 | 同 IP 每日留言总上限 |
+| `SCROLL_LETTER_CAP` | 1440 | 单卷总留言上限 |
+| `TRUST_PROXY` | 无 | 设为 1 时信任 `X-Forwarded-For` 取真实 IP（仅反向代理后） |
 | `MODERATION_URL` | 无 | 外部内容审核接口：`POST {text}` → `{ok: bool}` |
 | `MODERATION_KEY` | 无 | 审核接口 Bearer key（只放服务端环境，勿进仓库） |
 | `BLOCK_WORDS_FILE` | `server/block_words.txt` | 本地敏感词表，一行一词 |
 
 未配置外部审核时走本地词表 + 基础规则（链接/联系方式拦截），只是兜底；
-**正式上线务必接真实内容审核服务**，审核故障时服务端拒绝留言（不放行）。
+**正式上线务必接真实内容审核服务**。审核服务不可用时留言进入待审队列
+（不公开、不丢弃），服务端每分钟自动重试，恢复后通过即公开。
+IP 只以加盐哈希形式用于限频，不明文保存、不对外返回。
 
 ## 接口一览
 
@@ -41,7 +49,10 @@ python3 tests/test_api.py         # 接口回归
 - `POST /api/scrolls/:id/stamps` → 落印（禁区校验）
 - `POST /api/scrolls/:id/save`、`GET /api/saved` → 我留过的卷
 - `POST /api/scrolls/:id/zero-played` → 零点潮汐已播（按卷按访客一次）
-- 卷主：`POST .../letters/:lid/pos|hide|delete`、`POST .../guestbook`
+- 卷主：`POST .../letters/:lid/pos|hide|delete`、`POST .../guestbook`、
+  `POST .../recovery-code`（生成/重置恢复码，只展示一次）
+- `POST /api/recover` → 凭恢复码找回卷（限频，成功轮换新码）
+- 访客调用他人卷的卷主接口统一返回 404，不暴露卷是否存在
 
 部署提示：前面挂 HTTPS 反向代理（Caddy/Nginx）即可；分享海报二维码编码
 当前域名下的卷链接，域名定了就能用。

@@ -83,11 +83,11 @@ def main():
                        {"seg": 0, "x": 0.621 * 4096, "y": 0.28 * 1462})
         assert code == 400, "红日禁区"
         code, j = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
-                       {"seg": 0, "x": 1000, "y": 1000})
+                       {"seg": 0, "x": 2000, "y": 1050})
         assert code == 200, j
         code, view = call("GET", f"/api/scrolls/{sid}", guest)
         moved = [l for l in view["letters"] if l["id"] == lid][0]
-        assert moved["pos"]["x"] == 1000 and moved["pos"]["custom"], moved
+        assert moved["pos"]["x"] == 2000 and moved["pos"]["custom"], moved
         # 隐藏：访客看不见，卷主看得见
         call("POST", f"/api/scrolls/{sid}/letters/{lid}/hide", owner, {"hidden": True})
         _, gv = call("GET", f"/api/scrolls/{sid}", guest)
