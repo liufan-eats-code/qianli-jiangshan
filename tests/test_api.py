@@ -114,6 +114,34 @@ def main():
         # 删除
         code, j = call("POST", f"/api/scrolls/{sid}/letters/{lid}/delete", owner, {})
         assert j["deleted"]
+        # ---- 题款禁区与类型落点 ----
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{lid}/pos", owner,
+                       {"seg": 0, "x": 0.978 * 4096, "y": 0.85 * 1462})
+        assert code in (400, 404), code  # lid 已删除时 404；未删时题款禁区 400
+        boat = tree = None
+        for i in range(30):
+            code, j = call("POST", f"/api/scrolls/{sid}/letters", owner,
+                           {"text": f"落点测试{i}"})
+            t = j["letter"]["pos"]["type"]
+            if t == "boat" and not boat:
+                boat = j["letter"]["id"]
+            if t in ("tree", "pav", "stele") and not tree:
+                tree = j["letter"]["id"]
+            if boat and tree:
+                break
+        assert boat and tree
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
+                       {"seg": 0, "x": 800, "y": 300})
+        assert code == 400, "小舟不能上山"
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{boat}/pos", owner,
+                       {"seg": 0, "x": 2000, "y": 1050})
+        assert code == 200, "小舟落水域"
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
+                       {"seg": 0, "x": 2000, "y": 1400})
+        assert code == 400, "树不能落前景深水"
+        code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
+                       {"seg": 0, "x": 0.978 * 4096, "y": 0.85 * 1462})
+        assert code == 400, "题款禁区"
         # ---- 恢复码 ----
         o2, n2 = "owner2-device-0000004", "newdev-device-0000005"
         code, made2 = call("POST", "/api/scrolls", o2, {})
@@ -144,6 +172,68 @@ def main():
             code, _ = call("POST", "/api/recover", "brute-device-00000007",
                            {"code": "BBBBB-BBBBB-BBBBB-BBBBB"})
         assert code == 429, code
+        # ---- 待审 / IP 限频 / 单卷上限（第二实例）----
+        db2 = tempfile.mktemp(suffix=".db")
+        env2 = {**os.environ, "PORT": str(PORT + 1), "QIANLI_DB": db2,
+                "MODERATION_URL": "http://127.0.0.1:9/moderate",
+                "IP_SCROLL_DAILY_LIMIT": "2", "SCROLL_LETTER_CAP": "3"}
+        proc2 = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
+                                 env=env2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            globals()["BASE"] = f"http://127.0.0.1:{PORT + 1}"
+            for _ in range(50):
+                try:
+                    call("GET", "/api/session", "pend-owner-000000001")
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            code, made3 = call("POST", "/api/scrolls", "pend-owner-000000001", {})
+            sid3 = made3["scrollId"]
+            # 审核不可用 → 202 待审，不公开
+            code, j = call("POST", f"/api/scrolls/{sid3}/letters",
+                           "pend-guest-000000001", {"text": "待审的一句"})
+            assert code == 202 and j["pending"], (code, j)
+            code, view = call("GET", f"/api/scrolls/{sid3}", "pend-owner-000000001")
+            assert view["letters"] == [], "待审不公开"
+        finally:
+            proc2.terminate()
+            if os.path.exists(db2):
+                os.unlink(db2)
+        # IP 限频与单卷上限（无外部审核的第三实例）
+        db3 = tempfile.mktemp(suffix=".db")
+        env3 = {**os.environ, "PORT": str(PORT + 2), "QIANLI_DB": db3,
+                "IP_SCROLL_DAILY_LIMIT": "2", "SCROLL_LETTER_CAP": "3"}
+        env3.pop("MODERATION_URL", None)
+        proc3 = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
+                                 env=env3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            globals()["BASE"] = f"http://127.0.0.1:{PORT + 2}"
+            for _ in range(50):
+                try:
+                    call("GET", "/api/session", "cap-owner-0000000001")
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            code, made4 = call("POST", "/api/scrolls", "cap-owner-0000000001", {})
+            sid4 = made4["scrollId"]
+            for i in range(2):
+                code, _ = call("POST", f"/api/scrolls/{sid4}/letters",
+                               f"cap-guest-000000000{i}", {"text": f"同IP第{i+1}条"})
+                assert code == 201, code
+            # 同 IP 换设备第三条 → IP 限频
+            code, _ = call("POST", f"/api/scrolls/{sid4}/letters",
+                           "cap-guest-0000000009", {"text": "同IP第三条"})
+            assert code == 429, code
+            # 卷主补满到单卷上限后拒绝
+            call("POST", f"/api/scrolls/{sid4}/letters", "cap-owner-0000000001",
+                 {"text": "卷主补一条"})
+            code, _ = call("POST", f"/api/scrolls/{sid4}/letters",
+                           "cap-owner-0000000001", {"text": "超上限"})
+            assert code == 429, code
+        finally:
+            proc3.terminate()
+            if os.path.exists(db3):
+                os.unlink(db3)
         print("ALL API TESTS PASSED")
     finally:
         proc.terminate()

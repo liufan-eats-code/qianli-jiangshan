@@ -163,7 +163,8 @@ const FONT_S='600 ';
 const FORBID=[
   {n:'红日',x0:58.8,x1:65.5,y0:20.5,y1:35.5},
   {n:'雁阵',x0:40.2,x1:54.2,y0:25.2,y1:35.2},
-  {n:'白鹿',x0:74.2,x1:79.2,y0:26.8,y1:33.4}
+  {n:'白鹿',x0:74.2,x1:79.2,y0:26.8,y1:33.4},
+  {n:'题款',x0:96.1,x1:99.5,y0:77.3,y1:94.1}
 ];
 const SUN={xp:62.1,yp:28.0,r:84};
 SUN.x=SUN.xp/100*W; SUN.y=SUN.yp/100*H;
@@ -348,16 +349,19 @@ const Api={
       stamps=data.stamps||[];
       return lettersList;
     }catch(e){
-      if(/不存在/.test(e.message))throw e;
-      return LocalApi.list();
+      throw new Error(/不存在/.test(e.message)?e.message:'保存失败，请重试');
     }
   },
   _save(){ if(!ScrollCtx.server)LocalApi._save(); },
   async create(letter){
-    if(!ScrollCtx.server)return LocalApi.create(letter);
+    if(!ScrollCtx.server){
+      if(location.protocol==='file:')return LocalApi.create(letter);
+      throw new Error('保存失败，请重试');
+    }
     const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters',
       {method:'POST',body:{text:letter.text,seal:letter.seal,ink:letter.ink,
         layout:letter.layout,custom:letter.custom||null,chant:letter.chant||null}});
+    if(j.pending)throw new Error(j.message||'留言已进入待审');
     const saved=normalize(j.letter);
     lettersList.push(saved);
     Object.assign(letter,saved);
@@ -2340,7 +2344,7 @@ function render(now){
 async function init(){
   if(started)return; started=true;
   resizeStage(true);
-  lettersList=await Api.list();
+  try{lettersList=await Api.list()}catch(e){lettersList=[];setTimeout(()=>toast(e.message),400)}
   nSegs=recomputeLayout();
   stamps=await Api.stamps();
   try{const ms=JSON.parse(localStorage.getItem(KEY_SEAL)||'null');if(ms&&ms.char)mySeal=ms}catch(e){}

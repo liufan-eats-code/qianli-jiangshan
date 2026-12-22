@@ -36,6 +36,9 @@ SITE = Path(os.environ.get("QIANLI_SITE", ROOT.parent / "site")).resolve()
 DB_PATH = os.environ.get("QIANLI_DB", str(ROOT / "qianli.db"))
 PORT = int(os.environ.get("PORT", "8787"))
 DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "3"))
+IP_SCROLL_DAILY_LIMIT = int(os.environ.get("IP_SCROLL_DAILY_LIMIT", "10"))
+IP_DAILY_LIMIT = int(os.environ.get("IP_DAILY_LIMIT", "30"))
+SCROLL_LETTER_CAP = int(os.environ.get("SCROLL_LETTER_CAP", "1440"))
 ZERO_TS = datetime(2027, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=8))).timestamp()
 TZ8 = timezone(timedelta(hours=8))
 
@@ -49,9 +52,27 @@ POOL = {
     "stele": [[39.6,65.6],[48.0,82.0],[55.6,83.4],[60.8,83.8],[41.8,86.6],[34.8,84.2],[44.8,86.6],[66.6,84.0],[85.2,67.2],[91.0,67.4],[95.2,67.4],[84.2,82.8],[88.4,83.0],[91.8,84.2],[94.6,80.6],[8.8,76.2],[72.0,85.0],[33.2,86.4]],
 }
 SLOTS = [[1687,769],[1991,768],[2179,945],[2552,950],[1667,1073],[164,1319],[332,1319],[500,1319],[668,1319],[836,1319],[2007,1298],[2146,1298],[2318,1298],[3056,1298],[3228,1298],[3400,1298]]
-FORBID = [  # 红日 / 雁阵 / 白鹿（宽高百分比）
+FORBID = [  # 红日 / 雁阵 / 白鹿 / 题款（宽高百分比，题款为原图段右下留白落款区）
     (58.8, 65.5, 20.5, 35.5), (40.2, 54.2, 25.2, 35.2), (74.2, 79.2, 26.8, 33.4),
+    (96.1, 99.5, 77.3, 94.1),
 ]
+
+
+def landing_ok(elem_type, seg, x, y):
+    """类型落点近似分区（原图段坐标系，续纸段同构）：
+    小舟只能落水域（江面），树/亭/碑只能落岸线与洲陆（非天空、非前景深水）。"""
+    fx, fy = x / W, y / H
+    if elem_type == "boat":
+        if not (0.55 <= fy <= 0.93):
+            return False
+        if fx < 0.34 and fy < 0.72:   # 左侧山体
+            return False
+        if fx > 0.72 and fy < 0.68:   # 右侧山体
+            return False
+        return True
+    if elem_type in ("tree", "pav", "stele"):
+        return 0.38 <= fy <= 0.92
+    return True
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -100,6 +121,9 @@ def _migrate():
     _db.execute("CREATE TABLE IF NOT EXISTS rate_events("
                 "kind TEXT NOT NULL, key_hash TEXT NOT NULL, created_at INTEGER NOT NULL)")
     _db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    lcols = {r[1] for r in _db.execute("PRAGMA table_info(letters)")}
+    if "ip_hash" not in lcols:
+        _db.execute("ALTER TABLE letters ADD COLUMN ip_hash TEXT")
     _db.commit()
 
 _db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -216,8 +240,8 @@ def moderate(text):
             with urllib.request.urlopen(req, timeout=8) as r:
                 j = json.loads(r.read().decode())
             return bool(j.get("ok")), {"provider": "external", "raw_ok": bool(j.get("ok"))}
-        except Exception as e:  # 审核服务故障时不放行
-            return False, {"provider": "external", "error": type(e).__name__}
+        except Exception as e:  # 审核服务不可用 → 待审，不公开、不丢弃
+            return None, {"provider": "external", "error": type(e).__name__}
     compact = re.sub(r"[\s\W_]+", "", text, flags=re.UNICODE)
     for w in block_words():
         if w and w in compact:
@@ -225,6 +249,40 @@ def moderate(text):
     if re.search(r"(https?://|www\.|\.com|\.cn|微信|vx|qq[:：]?\d)", text, re.I):
         return False, {"provider": "local", "hit": "contact_or_link"}
     return True, {"provider": "local", "hit": False}
+
+
+def process_pending():
+    """审核恢复后自动处理待审队列：通过则分配位置并公开，拒绝则标记 rejected。"""
+    if not os.environ.get("MODERATION_URL"):
+        return 0
+    rows = _db.execute("SELECT * FROM letters WHERE status='pending' ORDER BY created_at").fetchall()
+    done = 0
+    for r in rows:
+        ok, detail = moderate(r["text"])
+        if ok is None:
+            break
+        with _lock:
+            if ok:
+                t, kind, seg, idx, x, y = assign_position(r["scroll_id"], r["id"])
+                _db.execute("UPDATE letters SET status='approved', kind=?, elem_type=?, "
+                            "segment_idx=?, anchor_idx=?, pos_x=?, pos_y=?, moderation=? WHERE id=?",
+                            (kind, t, seg, idx, x, y,
+                             json.dumps(detail, ensure_ascii=False), r["id"]))
+            else:
+                _db.execute("UPDATE letters SET status='rejected', moderation=? WHERE id=?",
+                            (json.dumps(detail, ensure_ascii=False), r["id"]))
+            _db.commit()
+        done += 1
+    return done
+
+
+def _pending_loop():
+    while True:
+        time.sleep(60)
+        try:
+            process_pending()
+        except Exception:
+            pass
 
 
 # ---------------- 身份与卷 ----------------
@@ -514,15 +572,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "先写下一句愿吧"}, 400)
         if len(text) > 30:
             return self.send_json({"error": "单条留言最多 30 字"}, 400)
+        ip_hash = hash_key("ip:" + self.client_ip())
+        total = _db.execute("SELECT COUNT(*) c FROM letters WHERE scroll_id=? AND status='approved'",
+                            (sc["id"],)).fetchone()["c"]
+        if total >= SCROLL_LETTER_CAP:
+            return self.send_json({"error": "这幅卷已题满"}, 429)
         if not is_owner:
             day0 = datetime.now(TZ8).replace(hour=0, minute=0, second=0, microsecond=0)
+            since = int(day0.timestamp() * 1000)
             cnt = _db.execute(
                 "SELECT COUNT(*) c FROM letters WHERE scroll_id=? AND author_id=? AND created_at>=?",
-                (sc["id"], user["id"], int(day0.timestamp() * 1000))).fetchone()["c"]
+                (sc["id"], user["id"], since)).fetchone()["c"]
             if cnt >= DAILY_LIMIT:
                 return self.send_json({"error": f"今日已在这幅卷留了 {DAILY_LIMIT} 条，明日再来"}, 429)
+            ip_scroll = _db.execute(
+                "SELECT COUNT(*) c FROM letters WHERE scroll_id=? AND ip_hash=? AND created_at>=?",
+                (sc["id"], ip_hash, since)).fetchone()["c"]
+            ip_all = _db.execute(
+                "SELECT COUNT(*) c FROM letters WHERE ip_hash=? AND created_at>=?",
+                (ip_hash, since)).fetchone()["c"]
+            if ip_scroll >= IP_SCROLL_DAILY_LIMIT or ip_all >= IP_DAILY_LIMIT:
+                return self.send_json({"error": "今日留言太频繁，明日再来"}, 429)
+        process_pending()
         ok, detail = moderate(text + " " + str(body.get("author", "")))
-        if not ok:
+        if ok is False:
             return self.send_json({"error": "这句未能通过内容审核，换一句试试"}, 422)
         lid = "L" + secrets.token_hex(6)
         chant = body.get("chant") or {}
@@ -531,21 +604,29 @@ class Handler(BaseHTTPRequestHandler):
         if reply_to:
             seq = _db.execute("SELECT COUNT(*) c FROM letters WHERE chant_reply_to=?",
                               (reply_to,)).fetchone()["c"] + 1
+        pending = ok is None
         with _lock:
-            t, kind, seg, idx, x, y = assign_position(sc["id"], lid)
+            if pending:
+                t, kind, seg, idx, x, y = type_of(lid), "anchor", 0, 0, 0.0, 0.0
+            else:
+                t, kind, seg, idx, x, y = assign_position(sc["id"], lid)
             _db.execute(
                 "INSERT INTO letters(id,scroll_id,author_id,text,seal,ink,layout,author_name,"
                 "custom_seal,chant_reply_to,chant_seq,kind,elem_type,segment_idx,anchor_idx,"
-                "pos_x,pos_y,status,moderation,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "pos_x,pos_y,status,moderation,created_at,ip_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (lid, sc["id"], user["id"], text,
                  str(body.get("seal", "福"))[:2],
                  body.get("ink") if body.get("ink") in ("light", "dark", "red") else "dark",
                  body.get("layout") if body.get("layout") in ("wuyan", "qiyan") else "vertical",
                  ("我" if is_owner else str(body.get("author", "过客"))[:8] or "过客"),
                  json.dumps(body["custom"], ensure_ascii=False) if body.get("custom") else None,
-                 reply_to, seq, kind, t, seg, idx, x, y, "approved",
-                 json.dumps(detail, ensure_ascii=False), now_ms()))
+                 reply_to, seq, kind, t, seg, idx, x, y,
+                 "pending" if pending else "approved",
+                 json.dumps(detail, ensure_ascii=False), now_ms(), ip_hash))
             _db.commit()
+        if pending:
+            return self.send_json({"pending": True,
+                                   "message": "审核服务暂不可用，留言已进入待审，通过后会出现在卷上"}, 202)
         row = _db.execute("SELECT * FROM letters WHERE id=?", (lid,)).fetchone()
         self.send_json({"letter": letter_json(row, {}, user["id"])}, 201)
 
@@ -617,6 +698,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "位置超出卷面"}, 400)
         if in_forbidden(seg, x, y):
             return self.send_json({"error": "此处是留白 · 不宜摆放"}, 400)
+        cur_letter = _db.execute("SELECT elem_type FROM letters WHERE id=? AND scroll_id=?",
+                                 (lid, sc["id"])).fetchone()
+        if cur_letter and not landing_ok(cur_letter["elem_type"], seg, x, y):
+            return self.send_json({"error": "此处落不得这一物 · 舟须在水，树亭碑须在岸"}, 400)
         with _lock:
             cur = _db.execute(
                 "UPDATE letters SET segment_idx=?, pos_x=?, pos_y=?, pos_custom=1 "
@@ -649,5 +734,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=_pending_loop, daemon=True).start()
     print(f"千里江山服务端 http://0.0.0.0:{PORT}  site={SITE} db={DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
