@@ -150,9 +150,9 @@ const W=4096, H=1462;                // 原图段（与 bg.webp 同尺寸，不�
 const K=1.62, KT=W/2172;
 /* ---- 统一呼吸律动：所有会动的意象同一主时钟、同相位（绝对时间） ---- */
 const BREATH_PERIOD=6000;                 // 主周期 6s：吸 3s 呼 3s
-const BREATH_NEAR={scale:0.012,dy:3.2};   // 近景：舟/树/亭/碑/印章
-const BREATH_MID={scale:0.008,dy:2.0};    // 中景：瀑布水光/灯火/雁阵光晕
-const BREATH_FAR={dx:10,alpha:0.10};       // 远景：雾岚/云雾
+const BREATH_NEAR={scale:0.02,dy:6};   // 近景：舟/树/亭/碑/印章
+const BREATH_MID={scale:0.014,dy:4};    // 中景：瀑布水光/灯火/雁阵光晕
+const BREATH_FAR={dx:18,alpha:0.16};       // 远景：雾岚/云雾
 const BREATH_GLOW_ALPHA=0.14;             // 江面水光/红日光晕
 const BREATH_SNOW_DX=1;                   // 雪片横向同相摆动
 let breathEnv=1;                          // 零点潮汐暂停/缓入包络 0..1
@@ -2435,7 +2435,7 @@ window.__ql={
   get sites(){return sites},
   get zeroDone(){return zeroDoneFlag},
   get zeroState(){return zeroState},
-  cam,w2s,s2w,fitScale,focusOn,TREASURES,qrMatrix,startZero,toast,
+  cam,w2s,s2w,fitScale,focusOn,TREASURES,qrMatrix,startZero,toast,breathPhase,
   forceNight(v){forceNight=!!v},
   fill(n){
     for(let i=0;i<n;i++){
