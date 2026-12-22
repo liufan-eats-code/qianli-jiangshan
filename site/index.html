@@ -169,7 +169,7 @@ const FORBID=[
 const SUN={xp:62.1,yp:28.0,r:84};
 SUN.x=SUN.xp/100*W; SUN.y=SUN.yp/100*H;
 const RAM={xp:76.6,yp:30.0};
-const SPRING_TS=new Date(2027,1,6,0,0,0).getTime();   // 2027 春节（农历丁未年正月初一）
+// 春节显现由服务端常量判定并下发 springRevealed，前端不自行算农历日期
 
 /* 原图段锚点池（宽高百分比） */
 const POOL={
@@ -244,7 +244,7 @@ function normalize(it,i){
    每人一卷：无 ?s= 时进入/创建自己的卷；带 ?s=scrollId 进入他人卷（访客）。
    file:// 打开或服务端不可达时回退本地演示数据（种子留言）。 */
 const KEY_DEVICE='qianli_device_v1';
-const ScrollCtx={id:null,role:'visitor',guestbookOpen:true,saved:false,zeroShouldPlay:false,server:false,myScrollId:null};
+const ScrollCtx={id:null,role:'visitor',guestbookOpen:true,saved:false,zeroShouldPlay:false,springRevealed:false,server:false,myScrollId:null};
 function deviceId(){
   let d=null;try{d=localStorage.getItem(KEY_DEVICE)}catch(e){}
   if(!d){
@@ -298,6 +298,10 @@ const LocalApi={
     return s;
   }
 };
+function applySpringSubtitle(){
+  const el=document.querySelector('#top .s');
+  if(el&&ScrollCtx.springRevealed)el.textContent='二〇二七春节 · 云开鹿现';
+}
 function showRecoveryCode(code,after){
   $('#codeTitle').textContent='你的恢复码 · 只显示这一次';
   $('#codeBody').innerHTML='换设备或清缓存后，凭它找回这幅卷。请截图或抄下来保存，不要发给任何人。<br><b style="font-size:20px;letter-spacing:.12em">'+escT(code)+'</b>';
@@ -344,7 +348,7 @@ const Api={
       const data=await apiFetch('/api/scrolls/'+encodeURIComponent(sid));
       ScrollCtx.id=sid;ScrollCtx.role=data.role;ScrollCtx.server=true;
       ScrollCtx.guestbookOpen=data.scroll.guestbookOpen;
-      ScrollCtx.saved=data.saved;ScrollCtx.zeroShouldPlay=data.zeroShouldPlay;
+      ScrollCtx.saved=data.saved;ScrollCtx.zeroShouldPlay=data.zeroShouldPlay;ScrollCtx.springRevealed=!!data.springRevealed;applySpringSubtitle();
       lettersList=(data.letters||[]).map(normalize);
       stamps=data.stamps||[];
       return lettersList;
@@ -659,7 +663,7 @@ function makeTrailingPaper(seg){
   x.restore();
   return c;
 }
-/* ================= 印章 / 雾岚 / 日晕 / 白羊云雾 / 骑缝章 / 灯火 ================= */
+/* ================= 印章 / 雾岚 / 日晕 / 白鹿云雾 / 骑缝章 / 灯火 ================= */
 const customImgs=new Map();
 function getCustomImg(src){
   let im=customImgs.get(src);
@@ -762,10 +766,10 @@ function drawSunGlow(ctx, now){
   ctx.restore();
 }
 
-/* ---------- 白羊：仅用云雾遮挡山顶；春节当日云雾散开 ---------- */
+/* ---------- 白鹿：云雾遮挡山顶；春节显现时云雾散开（服务端判定） ---------- */
 let ramOpenT=0;
 function drawRamCloud(ctx, now){
-  const spring=Date.now()>=SPRING_TS;
+  const spring=ScrollCtx.springRevealed;
   let open=0;
   if(spring){ if(!ramOpenT)ramOpenT=now; open=clamp((now-ramOpenT)/2800,0,1); }
   if(open>=1)return;
@@ -839,7 +843,7 @@ function drawLuokuan(ctx, a){
 }
 function drawDaichunhui(ctx, a){
   if(a<=0)return;
-  /* 卷尾右上天际，白羊云外：只留一枚待春回隐印 */
+  /* 卷尾右上天际，云外只留一枚待春回隐印 */
   drawWaitSeal(ctx,3916,108,104,a*0.76);
 }
 function drawZeroMarks(ctx, now, a){

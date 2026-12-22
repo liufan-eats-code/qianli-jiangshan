@@ -234,6 +234,36 @@ def main():
             proc3.terminate()
             if os.path.exists(db3):
                 os.unlink(db3)
+        # ---- 年份对齐：春节切换注入 + 可见文案 ----
+        html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        assert "二〇二七春节 · 云开鹿现" in html
+        assert "二〇二七元旦" in html
+        for bad in ("丁未", "羊"):
+            assert bad not in html, f"用户可见文案含 {bad}"
+        for iso, expect in (("2999-01-01T00:00:00+08:00", False),
+                            ("2020-01-01T00:00:00+08:00", True)):
+            db4 = tempfile.mktemp(suffix=".db")
+            env4 = {**os.environ, "PORT": str(PORT + 3), "QIANLI_DB": db4,
+                    "SPRING_SWITCH_ISO": iso}
+            proc4 = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
+                                     env=env4, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+            try:
+                globals()["BASE"] = f"http://127.0.0.1:{PORT + 3}"
+                for _ in range(50):
+                    try:
+                        call("GET", "/api/session", "spring-device-0000001")
+                        break
+                    except Exception:
+                        time.sleep(0.1)
+                code, made5 = call("POST", "/api/scrolls", "spring-device-0000001", {})
+                code, view = call("GET", f"/api/scrolls/{made5['scrollId']}",
+                                  "spring-device-0000001")
+                assert view["springRevealed"] is expect, (iso, view)
+            finally:
+                proc4.terminate()
+                if os.path.exists(db4):
+                    os.unlink(db4)
         print("ALL API TESTS PASSED")
     finally:
         proc.terminate()

@@ -39,6 +39,14 @@ DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "3"))
 IP_SCROLL_DAILY_LIMIT = int(os.environ.get("IP_SCROLL_DAILY_LIMIT", "10"))
 IP_DAILY_LIMIT = int(os.environ.get("IP_DAILY_LIMIT", "30"))
 SCROLL_LETTER_CAP = int(os.environ.get("SCROLL_LETTER_CAP", "1440"))
+# 春节显现切换：农历丁未年正月初一 00:00（北京时间 UTC+8）。
+# 干支年号仅出现于此内部注释，不进任何界面文案；可用 SPRING_SWITCH_ISO 注入测试。
+SPRING_SWITCH_MS = int(datetime.fromisoformat(
+    os.environ.get("SPRING_SWITCH_ISO", "2027-02-06T00:00:00+08:00")).timestamp() * 1000)
+
+
+def spring_revealed():
+    return now_ms() >= SPRING_SWITCH_MS
 ZERO_TS = datetime(2027, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=8))).timestamp()
 TZ8 = timezone(timedelta(hours=8))
 
@@ -492,6 +500,7 @@ class Handler(BaseHTTPRequestHandler):
             "stamps": stamps,
             "saved": bool(visit["saved_at"]),
             "zeroShouldPlay": bool(zero_should),
+            "springRevealed": spring_revealed(),
             "dailyLimit": DAILY_LIMIT,
         })
 
