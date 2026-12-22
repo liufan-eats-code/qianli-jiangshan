@@ -1,0 +1,32 @@
+{
+ "balanced": {
+  "js_bytes": 4553012,
+  "js_gz": 886533,
+  "nodes": 230347,
+  "paths": 658,
+  "preset": "balanced",
+  "ssim": 0.7092,
+  "ssim_1024": 0.7425,
+  "vectorize_s": 206.6
+ },
+ "compact": {
+  "js_bytes": 2330300,
+  "js_gz": 436451,
+  "nodes": 118555,
+  "paths": 156,
+  "preset": "compact",
+  "ssim": 0.6719,
+  "ssim_1024": 0.645,
+  "vectorize_s": 205.8
+ },
+ "minimal": {
+  "js_bytes": 1315136,
+  "js_gz": 245804,
+  "nodes": 66805,
+  "paths": 43,
+  "preset": "minimal",
+  "ssim": 0.6439,
+  "ssim_1024": 0.5648,
+  "vectorize_s": 213.1
+ }
+}

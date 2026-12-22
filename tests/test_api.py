@@ -209,6 +209,71 @@ def main():
         code, _ = call("POST", f"/api/scrolls/{sid}/letters/{tree}/pos", owner,
                        {"x": 2000, "y": 1200})
         assert code in (200, 400), code
+        # ---- 意象自由搭建：底图 scene_entities（P8 服务端存储）----
+        code, view = call("GET", f"/api/scrolls/{sid}", owner)
+        assert code == 200 and view["scene"] == {}, view.get("scene")
+        # 卷主存位（首次即插入），返回更新后的整卷 scene
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner,
+                       {"x": 100, "y": 200, "scale": 1.2})
+        assert code == 200 and j["ok"] and j["scene"] == {
+            "cloud-1": {"x": 100, "y": 200, "scale": 1.2}}, j
+        # 再次拖动（更新）：未传 scale 时沿用已存缩放
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner,
+                       {"x": 300, "y": 400})
+        assert code == 200 and j["scene"]["cloud-1"] == {"x": 300, "y": 400, "scale": 1.2}, j
+        # 多实体并存；GET 里出现，访客也看得到卷主摆好的山水
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/heron-2", owner,
+                       {"x": 4096, "y": 1462})
+        assert code == 200 and set(j["scene"]) == {"cloud-1", "heron-2"}, j  # 边界值合法
+        code, view = call("GET", f"/api/scrolls/{sid}", guest)
+        assert view["scene"]["cloud-1"] == {"x": 300, "y": 400, "scale": 1.2}, view["scene"]
+        assert view["scene"]["heron-2"] == {"x": 4096, "y": 1462, "scale": 1.0}, view["scene"]
+        code, view = call("GET", f"/api/scrolls/{sid}", owner)
+        assert view["scene"]["cloud-1"]["x"] == 300, "GET 里的 scene 与写入一致"
+        # scale 夹值 0.6–1.6
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner,
+                       {"x": 300, "y": 400, "scale": 9})
+        assert j["scene"]["cloud-1"]["scale"] == 1.6, j
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner,
+                       {"x": 300, "y": 400, "scale": 0.01})
+        assert j["scene"]["cloud-1"]["scale"] == 0.6, j
+        # 越界 400（含文案）；非法坐标 400
+        for bx, by in ((-1, 100), (4097, 100), (100, -1), (100, 1463)):
+            code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner,
+                           {"x": bx, "y": by})
+            assert code == 400 and j["error"] == "位置超出卷面", (bx, by, code, j)
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner, {"x": "雨", "y": 1})
+        assert code == 400 and j["error"] == "坐标不合法", (code, j)
+        # entity_id 只校验格式：合法 40 字符可用，非法格式 400
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/a" + "0" * 39, owner,
+                       {"x": 10, "y": 10})
+        assert code == 200 and ("a" + "0" * 39) in j["scene"], j
+        for bad in ("Cloud-1", "1cloud", "-bad", "a" * 41, "x" + "_" * 40):
+            code, j = call("POST", f"/api/scrolls/{sid}/scene/{bad}", owner, {"x": 10, "y": 10})
+            assert code == 400 and j["error"] == "意象编号不合法", (bad, code, j)
+        # 单意象归位：删掉这一行，其余保留
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", owner, {"reset": True})
+        assert code == 200 and j["ok"] and "cloud-1" not in j["scene"], j
+        assert "heron-2" in j["scene"], j
+        # 全重置：整卷 scene 清空
+        code, j = call("POST", f"/api/scrolls/{sid}/scene/reset-all", owner, {})
+        assert code == 200 and j == {"ok": True, "scene": {}}, j
+        code, view = call("GET", f"/api/scrolls/{sid}", owner)
+        assert view["scene"] == {}, view["scene"]
+        # 访客/非卷主调用 scene 写接口一律 404（不区分不存在与非卷主）
+        code, _ = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", guest, {"x": 100, "y": 100})
+        assert code == 404, code
+        code, _ = call("POST", f"/api/scrolls/{sid}/scene/cloud-1", guest, {"reset": True})
+        assert code == 404, code
+        code, _ = call("POST", f"/api/scrolls/{sid}/scene/reset-all", guest, {})
+        assert code == 404, code
+        code, _ = call("POST", "/api/scrolls/nosuchscroll/scene/cloud-1", owner, {"x": 1, "y": 1})
+        assert code == 404, code
+        code, _ = call("POST", "/api/scrolls/nosuchscroll/scene/reset-all", owner, {})
+        assert code == 404, code
+        # 访客调用后卷主数据未被改动
+        code, view = call("GET", f"/api/scrolls/{sid}", owner)
+        assert view["scene"] == {}, view["scene"]
         # ---- 恢复码 ----
         o2, n2 = "owner2-device-0000004", "newdev-device-0000005"
         code, made2 = call("POST", "/api/scrolls", o2, {})
@@ -376,6 +441,7 @@ def main():
             con = _sq.connect(db5)
             for col in ("sprite_id", "scale", "rotation"):
                 con.execute(f"ALTER TABLE letters DROP COLUMN {col}")
+            con.execute("DROP TABLE IF EXISTS scene_entities")  # 造一个缺 scene 表的旧库
             con.commit()
             con.close()
             p5b = subprocess.Popen([sys.executable, str(ROOT / "server/server.py")],
@@ -390,8 +456,10 @@ def main():
                         time.sleep(0.1)
                 con = _sq.connect(db5)
                 cols = {r[1] for r in con.execute("PRAGMA table_info(letters)")}
+                scols = [r[1] for r in con.execute("PRAGMA table_info(scene_entities)")]
                 con.close()
                 assert {"sprite_id", "scale", "rotation"} <= cols, cols
+                assert scols == ["scroll_id", "entity_id", "x", "y", "scale", "updated_at"], scols
             finally:
                 p5b.terminate()
                 p5b.wait(timeout=5)

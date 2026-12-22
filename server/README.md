@@ -43,7 +43,7 @@ IP 只以加盐哈希形式用于限频，不明文保存、不对外返回。
 
 - `GET /api/session` → `{userId, myScrollId}`
 - `POST /api/scrolls` → 创建/取回我的卷（一人一卷）
-- `GET /api/scrolls/:id` → 卷信息、角色、留言（含 pos）、落印、零点状态
+- `GET /api/scrolls/:id` → 卷信息、角色、留言（含 pos）、落印、零点状态、底图意象 `scene`
 - `POST /api/scrolls/:id/letters` → 留言/唱和（30 字、限频、审核、默认锚点）
 - `POST /api/scrolls/:id/praise` → 赏印开关
 - `POST /api/scrolls/:id/stamps` → 落印（禁区校验）
@@ -51,8 +51,19 @@ IP 只以加盐哈希形式用于限频，不明文保存、不对外返回。
 - `POST /api/scrolls/:id/zero-played` → 零点潮汐已播（按卷按访客一次）
 - 卷主：`POST .../letters/:lid/pos|hide|delete`、`POST .../guestbook`、
   `POST .../recovery-code`（生成/重置恢复码，只展示一次）
+- 底图意象搭建（卷主，访客/非卷主统一 404）：
+  - `POST /api/scrolls/:id/scene/:entityId` → 保存被拖动的意象，
+    body `{x, y, scale?}`（`0 ≤ x ≤ 4096`、`0 ≤ y ≤ 1462`，越界 400「位置超出卷面」；
+    `scale` 夹到 0.6–1.6，省略则沿用已存缩放、新意象 1.0），或 `{reset:true}` 删掉该行归位；
+    成功返回 `{"ok": true, "scene": {…该卷 scene 全量…}}`
+  - `POST /api/scrolls/:id/scene/reset-all` → 清空该卷全部意象，返回 `{"ok": true, "scene": {}}`
 - `POST /api/recover` → 凭恢复码找回卷（限频，成功轮换新码）
 - 访客调用他人卷的卷主接口统一返回 404，不暴露卷是否存在
+
+`scene` 字段形状：`{"<entityId>": {"x": 0, "y": 0, "scale": 1.0}, …}`，无记录时 `{}`；
+只存被卷主拖动过的底图意象（表 `scene_entities`，旧库启动自动建表），未存 = 原图默认位。
+`entityId` 仅校验格式 `^[a-z][a-z0-9_-]{0,39}$`（实体白名单待 P7 定），`reset-all` 为保留路径不作实体 id；
+访客的 `GET` 也带 `scene`（看得到卷主摆好的山水，只能看不能写）。
 
 部署提示：前面挂 HTTPS 反向代理（Caddy/Nginx）即可；分享海报二维码编码
 当前域名下的卷链接，域名定了就能用。

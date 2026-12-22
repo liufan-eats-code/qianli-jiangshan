@@ -11,6 +11,8 @@
 - 已实现：每人一卷、访客留言（30 字/每日 3 条/审核后显示/唱和计入）、卷主拖动摆放（pos 落库、红日/雁阵/白鹿/题款禁区 + 类型落点校验）、隐藏/删除、留言开关、赏印开关、落印、我留过的卷、零点潮汐按卷按访客只播一次、分享海报二维码编码真实卷链接（QR 版本 1–8，解码验证）。
 - 意象定制（2026-12-22，按 `docs/PLAN-sprite-customization.md` 的元旦前 MVP）：落点判定前后端统一（`landingOk` / `landing_ok`：边界、天空、禁区位、固定物、陆水区域、间距），题款左上与右下都禁；手势改为**长按 350ms 拎起 → 拖动（绿/红判定框）→ 松手校验落位**，点已摆放的意象可「归位」（`/pos` `reset=true`）；`letters` 扩展 `sprite_id / scale / rotation`，预留 `site/sprites/<id>.png` 外部素材，缺图时画占位框（程序化旧绘制不变）；卷主可 `POST /letters` `kind=sprite` 创建自留意象（访客 404）。18 件素材已入库并生效（`site/sprites/`，512×512、单件 ≤60 KB、合计 856 KB，缺图回落占位框；测试有素材预算断言）；双指缩放元素、同屏 40 件降级、自留意象前端入口、`SPRITES=0` 开关仍待做，详见 `docs/AI-PLANNER-HANDOVER.md`。
 - 恢复码（2026-12-22 纳入 MVP）：建卷生成 20 位去易混字符恢复码，只展示一次，服务端只存加盐哈希；找回绑定新设备、旧设备降访客、旧码轮换失效；找回按 IP+设备限频每小时 5 次。访客调用他人卷卷主接口统一 404。
+- 底图意象自由搭建（2026-12-22，`docs/PLAN-breathing-code-background-v2.md` §4.4 服务端先行）：新表 `scene_entities`，`GET /api/scrolls/:id` 附带 `scene`，卷主 `POST .../scene/:entityId` 存位/归位、`POST .../scene/reset-all` 全重置，访客 404；前端拖动接入待 P8。
+- 代码背景 P5 实测（2026-12-22）：`bg.webp` 矢量化复刻的**三条硬指标不能同时满足**（≤8000 节点档 SSIM 0.55；gz ≤400 KB 档最好 0.672；放开到 97 万节点 / 21.6 MB 也只到 0.881，`SSIM ≥0.92` 达不到）。产物 `tools/vectorize/build_scene.py`、`tools/vectorize/stats.json`、`site/scene-data.js`（compact 档 2.33 MB / gz 436 KB，仅 `?bg=code` 时加载，默认路径不受影响）、`docs/REPORT-p5-replica.md` + `docs/assets/p5-replica-compare.jpg`。**等用户拍板 A/B/C 后才进 P6**。
 - 审核与限频：审核服务不可用时留言入待审队列（不公开、不丢弃，恢复后自动处理）；限频含设备、IP（加盐哈希、仅限频、不返回）与单卷总留言上限。
 - 未做/待定：真实内容审核服务接入（现为本地词表兜底 + 外部接口预留 + 待审队列）、部署域名与 HTTPS、真机视觉回归；拖尾续纸已随布局引擎工作（满 72 条/段自动续段），跨卷唱和/寻宝沿用前端现状。
 - 底图规格已定（2026-12-22 用户确认）：4096×1462，每段 72 条（56 锚位 + 16 江面题字），满段拖尾续纸。
@@ -20,7 +22,10 @@
 - `docs/AI-PLANNER-BRIEF.md` — 给下一阶段 AI 规划师的任务书：意象定制需求、禁区/落点、现状缺口与待决策项
 - `docs/AI-PLANNER-HANDOVER.md` — 换规划师交接书（2026-12-22，基准提交 `d0c7c3d`）：已落地/未落地清单、实测数据、红线、给新规划师的输出要求
 - `docs/PLAN-sprite-customization.md` — 规划师定案：意象定制（sprite）的分阶段计划、判定函数规格、手势状态机、测试与验收
+- `docs/PLAN-breathing-code-background-v2.md` — 规划师定案 v2：把底图拆成意象层、代码重绘 + 真实动态 + 意象自由拖动（P5–P9 分阶段、验收与红线）
+- `docs/REPORT-p5-replica.md` — P5 复刻保真实测报告：量化/vtracer 扫描数据、为什么 SSIM 上不去、给用户的三条路（A 保真放宽体积 / B 按预算 0.67 档 / C 程序化重绘）
 - `docs/assets/bg-zone-overlay.png` — 底图禁区/固定物/落点叠加核对图（2048×901）
+- `docs/assets/p5-replica-compare.jpg` — P5 六行对比图（原图 / faithful / balanced / compact / minimal / 64 色量化位图上限）
 - `docs/DESIGN-per-owner-scroll.md` — 每人一卷第一阶段设计：数据模型、路由、MVP 分级
 - `docs/HANDOFF_PROMPT.md` — v5 交接文档（生图 API key 已脱敏，勿把任何密钥写进仓库或前端）
 - `docs/README-v5.md` — v5 原 README

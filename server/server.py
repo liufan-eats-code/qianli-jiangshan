@@ -226,6 +226,10 @@ CREATE TABLE IF NOT EXISTS visits(
   first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
   visit_count INTEGER NOT NULL DEFAULT 1, saved_at INTEGER,
   zero_tide_played_at INTEGER, PRIMARY KEY(scroll_id, user_id));
+CREATE TABLE IF NOT EXISTS scene_entities(
+  scroll_id TEXT NOT NULL, entity_id TEXT NOT NULL,
+  x REAL NOT NULL, y REAL NOT NULL, scale REAL NOT NULL DEFAULT 1.0,
+  updated_at INTEGER NOT NULL, PRIMARY KEY(scroll_id, entity_id));
 """
 
 _lock = threading.Lock()
@@ -240,6 +244,10 @@ def _migrate():
     _db.execute("CREATE TABLE IF NOT EXISTS rate_events("
                 "kind TEXT NOT NULL, key_hash TEXT NOT NULL, created_at INTEGER NOT NULL)")
     _db.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    _db.execute("CREATE TABLE IF NOT EXISTS scene_entities("
+                "scroll_id TEXT NOT NULL, entity_id TEXT NOT NULL,"
+                "x REAL NOT NULL, y REAL NOT NULL, scale REAL NOT NULL DEFAULT 1.0,"
+                "updated_at INTEGER NOT NULL, PRIMARY KEY(scroll_id, entity_id))")
     lcols = {r[1] for r in _db.execute("PRAGMA table_info(letters)")}
     if "ip_hash" not in lcols:
         _db.execute("ALTER TABLE letters ADD COLUMN ip_hash TEXT")
@@ -494,6 +502,18 @@ def letter_json(r, praises, my_id):
     }
 
 
+# ---- 底图意象自由搭建（scene_entities）：只存被拖动过的意象，未存 = 原图默认位 ----
+ENTITY_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")   # 仅格式校验，白名单在 P7 定
+
+
+def scene_json(scroll_id):
+    """整卷 scene 全量：{entityId: {x, y, scale}}；没有记录时为 {}。"""
+    rows = _db.execute(
+        "SELECT entity_id, x, y, scale FROM scene_entities WHERE scroll_id=? "
+        "ORDER BY entity_id", (scroll_id,)).fetchall()
+    return {r["entity_id"]: {"x": r["x"], "y": r["y"], "scale": r["scale"]} for r in rows}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -626,6 +646,7 @@ class Handler(BaseHTTPRequestHandler):
             "role": "owner" if is_owner else "visitor",
             "letters": [letter_json(r, praises, user["id"]) for r in rows],
             "stamps": stamps,
+            "scene": scene_json(sid),
             "saved": bool(visit["saved_at"]),
             "zeroShouldPlay": bool(zero_should),
             "springRevealed": spring_revealed(),
@@ -667,6 +688,12 @@ class Handler(BaseHTTPRequestHandler):
             if sc["owner_id"] != user["id"]:
                 return self.send_json({"error": "not found"}, 404)
             return getattr(self, "owner_" + action)(sc, lid, body)
+        m = re.fullmatch(r"/api/scrolls/([\w\-]+)/scene/reset-all", u.path)
+        if m and method == "POST":
+            return self.owner_scene(m.group(1), None, user, body)
+        m = re.fullmatch(r"/api/scrolls/([\w\-]+)/scene/([\w\-]+)", u.path)
+        if m and method == "POST":
+            return self.owner_scene(m.group(1), m.group(2), user, body)
         self.send_json({"error": "not found"}, 404)
 
     def act_recover(self, user, body):
@@ -919,6 +946,46 @@ class Handler(BaseHTTPRequestHandler):
         if cur.rowcount == 0:
             return self.send_json({"error": "题跋不存在"}, 404)
         self.send_json({"deleted": True})
+
+    # ---- 卷主：底图意象自由搭建（scene）----
+    def owner_scene(self, sid, entity_id, user, body):
+        """entity_id 为 None 即整卷重置（/scene/reset-all）。仅卷主可调，否则一律 404。"""
+        sc = _db.execute("SELECT * FROM scrolls WHERE id=?", (sid,)).fetchone()
+        if not sc or sc["owner_id"] != user["id"]:
+            return self.send_json({"error": "not found"}, 404)
+        if entity_id is None:
+            with _lock:
+                _db.execute("DELETE FROM scene_entities WHERE scroll_id=?", (sc["id"],))
+                _db.commit()
+            return self.send_json({"ok": True, "scene": {}})
+        if not ENTITY_ID_RE.fullmatch(entity_id):
+            return self.send_json({"error": "意象编号不合法"}, 400)
+        if body.get("reset"):
+            with _lock:
+                _db.execute("DELETE FROM scene_entities WHERE scroll_id=? AND entity_id=?",
+                            (sc["id"], entity_id))
+                _db.commit()
+            return self.send_json({"ok": True, "scene": scene_json(sc["id"])})
+        try:
+            x, y = float(body.get("x")), float(body.get("y"))
+        except (TypeError, ValueError):
+            return self.send_json({"error": "坐标不合法"}, 400)
+        if not (0 <= x <= ZONE["W"]) or not (0 <= y <= ZONE["H"]):
+            return self.send_json({"error": "位置超出卷面"}, 400)
+        row = _db.execute("SELECT scale FROM scene_entities WHERE scroll_id=? AND entity_id=?",
+                          (sc["id"], entity_id)).fetchone()
+        if body.get("scale") is not None:
+            scale = clamp_scale(body["scale"])
+        else:  # 未传 scale 时沿用已存的缩放（新意象默认 1.0）
+            scale = row["scale"] if row else 1.0
+        with _lock:
+            _db.execute(
+                "INSERT INTO scene_entities(scroll_id,entity_id,x,y,scale,updated_at) "
+                "VALUES(?,?,?,?,?,?) ON CONFLICT(scroll_id,entity_id) DO UPDATE SET "
+                "x=excluded.x, y=excluded.y, scale=excluded.scale, updated_at=excluded.updated_at",
+                (sc["id"], entity_id, x, y, scale, now_ms()))
+            _db.commit()
+        self.send_json({"ok": True, "scene": scene_json(sc["id"])})
 
 
 if __name__ == "__main__":
