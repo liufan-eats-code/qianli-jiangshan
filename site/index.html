@@ -53,6 +53,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#E9D2A8;font-family:
 .pop-acts button{flex:1;height:38px;border-radius:6px;border:1px solid #cdb68c;background:transparent;font-family:var(--kai);font-size:14px;letter-spacing:.12em;color:var(--ink2);cursor:pointer}
 #pPraise{background:var(--red);color:#FBF0DA;border-color:var(--red)}
 #mineList{max-height:42vh;overflow:auto;-webkit-overflow-scrolling:touch}
+#scrollTools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#scrollTools button{padding:7px 12px;font-size:12px;letter-spacing:.06em;border:1px solid #cdb68c;border-radius:5px;background:rgba(255,251,240,.4);font-family:var(--kai);color:var(--ink2);cursor:pointer}
+#scrollTools .savedLink{width:100%;text-align:left}
 #mineList .mi{padding:10px 4px;border-bottom:1px solid rgba(110,86,50,.18);font-family:var(--kai);font-size:15px;display:flex;justify-content:space-between;gap:10px;align-items:center;cursor:pointer}
 #mineList .mi small{font-size:10px;color:var(--ink4);font-family:var(--song);white-space:nowrap}
 #mineList .empty{font-size:13px;color:var(--ink4);padding:18px 0;text-align:center;letter-spacing:.1em}
@@ -109,10 +112,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:#E9D2A8;font-family:
   <div class="pop-h"><span id="popKind"></span><span id="popMeta"></span></div>
   <div id="popTxt"></div>
   <div id="popChant"></div>
-  <div class="pop-acts"><button id="pPraise">赏印</button><button id="pReply">和一首</button><button id="pClose">收起</button></div>
+  <div class="pop-acts"><button id="pPraise">赏印</button><button id="pReply">和一首</button><button id="pHide" style="display:none">隐藏</button><button id="pDelete" style="display:none">删除</button><button id="pClose">收起</button></div>
 </div></div>
 <div id="mine" class="sheet"><div class="sheet-b">
-  <div class="sh-title">我的卷</div><div id="mineList"></div>
+  <div class="sh-title">我的卷</div><div id="scrollTools"></div><div id="mineList"></div>
   <div class="acts"><button id="mClose">收起</button></div>
 </div></div>
 <div id="share"><img id="shareImg" alt="分享图"><div class="share-tip">长按图片保存 · 这是你此刻看到的一段山河</div><button id="shClose">×</button></div>
@@ -225,11 +228,37 @@ function normalize(it,i){
   o.author=o.author||'过客';
   o.stamp=Array.isArray(o.stamp)?o.stamp.slice():(Array.isArray(o.praises)?o.praises.slice():[]);
   o.chant=o.chant&&o.chant.replyTo?{replyTo:String(o.chant.replyTo),seq:o.chant.seq||1}:null;
+  o.pos=(o.pos&&typeof o.pos.x==='number')?o.pos:null;
+  o.mine=!!o.mine; o.hidden=!!o.hidden;
   delete o.praises;
   return o;
 }
-/* ============ 统一读写接口（现为本地存储；接后端时只换这五个方法内部，返回形状不变） ============ */
-const Api={
+/* ============ 统一读写接口（服务端版；形状与本地版一致） ============
+   身份：匿名设备标识（localStorage 随机 deviceId，请求头 X-Device-Id）。
+   每人一卷：无 ?s= 时进入/创建自己的卷；带 ?s=scrollId 进入他人卷（访客）。
+   file:// 打开或服务端不可达时回退本地演示数据（种子留言）。 */
+const KEY_DEVICE='qianli_device_v1';
+const ScrollCtx={id:null,role:'visitor',guestbookOpen:true,saved:false,zeroShouldPlay:false,server:false,myScrollId:null};
+function deviceId(){
+  let d=null;try{d=localStorage.getItem(KEY_DEVICE)}catch(e){}
+  if(!d){
+    const a=new Uint8Array(16);
+    (window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256);
+    d=Array.from(a).map(b=>b.toString(16).padStart(2,'0')).join('');
+    try{localStorage.setItem(KEY_DEVICE,d)}catch(e){}
+  }
+  return d;
+}
+async function apiFetch(path,opt){
+  opt=opt||{};
+  const r=await fetch(path,{method:opt.method||'GET',
+    headers:{'Content-Type':'application/json','X-Device-Id':deviceId()},
+    body:opt.body?JSON.stringify(opt.body):undefined});
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!r.ok)throw new Error((j&&j.error)||('请求失败 '+r.status));
+  return j;
+}
+const LocalApi={
   async list(){
     let raw=null;
     try{raw=JSON.parse(localStorage.getItem(KEY_L)||'null')}catch(e){}
@@ -263,6 +292,99 @@ const Api={
     return s;
   }
 };
+const Api={
+  async list(){
+    if(location.protocol==='file:')return LocalApi.list();
+    try{
+      const sess=await apiFetch('/api/session');
+      ScrollCtx.myScrollId=sess.myScrollId;
+      let sid=new URLSearchParams(location.search).get('s');
+      if(!sid){
+        if(!sess.myScrollId){
+          const made=await apiFetch('/api/scrolls',{method:'POST',body:{}});
+          ScrollCtx.myScrollId=made.scrollId;
+        }
+        sid=ScrollCtx.myScrollId;
+        history.replaceState(null,'','?s='+encodeURIComponent(sid));
+      }
+      const data=await apiFetch('/api/scrolls/'+encodeURIComponent(sid));
+      ScrollCtx.id=sid;ScrollCtx.role=data.role;ScrollCtx.server=true;
+      ScrollCtx.guestbookOpen=data.scroll.guestbookOpen;
+      ScrollCtx.saved=data.saved;ScrollCtx.zeroShouldPlay=data.zeroShouldPlay;
+      lettersList=(data.letters||[]).map(normalize);
+      stamps=data.stamps||[];
+      return lettersList;
+    }catch(e){
+      if(/不存在/.test(e.message))throw e;
+      return LocalApi.list();
+    }
+  },
+  _save(){ if(!ScrollCtx.server)LocalApi._save(); },
+  async create(letter){
+    if(!ScrollCtx.server)return LocalApi.create(letter);
+    const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters',
+      {method:'POST',body:{text:letter.text,seal:letter.seal,ink:letter.ink,
+        layout:letter.layout,custom:letter.custom||null,chant:letter.chant||null}});
+    const saved=normalize(j.letter);
+    lettersList.push(saved);
+    Object.assign(letter,saved);
+    return saved;
+  },
+  async praise(id,by){
+    if(!ScrollCtx.server)return LocalApi.praise(id,by);
+    const L=lettersList.find(x=>x.id===id);
+    const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/praise',
+      {method:'POST',body:{letterId:id}});
+    if(L){
+      while(L.stamp.length<j.count)L.stamp.push({by:'过客',char:'賞',t:Date.now()});
+      L.stamp.length=j.count;
+    }
+    return L;
+  },
+  async stamps(){
+    if(ScrollCtx.server)return stamps;
+    return LocalApi.stamps();
+  },
+  addStamp(s){
+    stamps.push(s);
+    if(ScrollCtx.server){
+      apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/stamps',
+        {method:'POST',body:{seal:s.seal,custom:s.custom||null,x:s.x,y:s.y,rot:s.rot}})
+        .catch(e=>toast(e.message));
+    }else LocalApi.addStamp(s);
+    return s;
+  },
+  /* 卷主/访客扩展（向后兼容新增，不改旧签名） */
+  async moveLetter(id,seg,x,y){
+    return apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters/'+encodeURIComponent(id)+'/pos',
+      {method:'POST',body:{seg:seg,x:x,y:y}});
+  },
+  async hideLetter(id,hidden){
+    return apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters/'+encodeURIComponent(id)+'/hide',
+      {method:'POST',body:{hidden:!!hidden}});
+  },
+  async deleteLetter(id){
+    return apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/letters/'+encodeURIComponent(id)+'/delete',
+      {method:'POST',body:{}});
+  },
+  async setGuestbook(open){
+    const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/guestbook',
+      {method:'POST',body:{open:!!open}});
+    ScrollCtx.guestbookOpen=j.guestbookOpen;
+    return j;
+  },
+  async saveScroll(){
+    const j=await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/save',{method:'POST',body:{}});
+    ScrollCtx.saved=true;return j;
+  },
+  async savedList(){
+    const j=await apiFetch('/api/saved');return j.saved||[];
+  },
+  async zeroPlayed(){
+    if(!ScrollCtx.server)return;
+    try{await apiFetch('/api/scrolls/'+encodeURIComponent(ScrollCtx.id)+'/zero-played',{method:'POST',body:{}})}catch(e){}
+  }
+};
 
 /* ================= 留言 → 元素 / 格位 的确定性分配 =================
    类型：FNV-1a(id) % 100 → 0–18 舟(19%) 19–57 树(39%) 58–67 亭(10%) 68–99 碑(32%)
@@ -274,6 +396,7 @@ function computeLayout(list){
   const map={};
   let seg=0,used={boat:0,tree:0,pav:0,stele:0},slot=0;
   for(const L of order){
+    if(L.pos){map[L.id]={seg:L.pos.seg|0,kind:L.pos.kind,type:L.pos.type,x:L.pos.x,y:L.pos.y,idx:L.pos.idx|0};continue}
     const t=typeOf(L.id);
     for(;;){
       if(used[t]<POOL[t].length){
@@ -305,6 +428,10 @@ function recomputeLayout(){
   }
   segLetters=buckets;
   return Math.max(1,maxSeg+1);
+}
+function recomputeLayoutKeep(dragL){
+  if(dragL&&dragL._site)dragL.pos={seg:dragL._site.seg,kind:dragL._site.kind,type:dragL._site.type,x:dragL._site.x,y:dragL._site.y,idx:dragL._site.idx,custom:true};
+  return recomputeLayout();
 }
 function kindOfSite(s){return s.kind==='text'?'text':s.type}
 function siteRect(s){
@@ -1190,6 +1317,7 @@ function paintScene(ctx, c, vw, vh, now, k, opts){
 /* ================= 指针 / 相机手势 / 游山 ================= */
 const ptrs=new Map();
 let drag={on:false,x:0,y:0,camx:0,camy:0,moved:0,t:0};
+let elemDrag=null; /* 卷主拖动意象 */
 let pinch={on:false,dist:0,scale:1};
 let tour={on:false,last:0};
 function tourStop(){if(tour.on){tour.on=false;tour.last=0;$('#bTour').classList.remove('on')}}
@@ -1203,6 +1331,10 @@ stage.addEventListener('pointerdown',e=>{
   }
   if(ptrs.size===1){
     drag={on:true,x:e.clientX,y:e.clientY,camx:cam.x,camy:cam.y,moved:0,t:Date.now()};
+    if(ScrollCtx.server&&ScrollCtx.role==='owner'){
+      const L=hitLetter(e.clientX,e.clientY);
+      if(L&&L._site)elemDrag={L:L,sx:e.clientX,sy:e.clientY,ox:L._site.x,oy:L._site.y,seg:L._site.seg,moved:0};
+    }
   }else if(ptrs.size===2){
     const arr=Array.from(ptrs.values());
     pinch.on=true;pinch.dist=Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y);
@@ -1222,6 +1354,16 @@ stage.addEventListener('pointermove',e=>{
   if(drag.on){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     drag.moved=Math.max(drag.moved,Math.hypot(dx,dy));
+    if(elemDrag){
+      elemDrag.moved=drag.moved;
+      if(drag.moved>=8){
+        const s=elemDrag.L._site;
+        s.x=clamp(elemDrag.ox+dx/cam.scale,0,W);
+        s.y=clamp(elemDrag.oy+dy/cam.scale,0,H);
+        nSegs=recomputeLayoutKeep(elemDrag.L);
+        return;
+      }
+    }
     cam.x=drag.camx-dx/cam.scale;cam.y=drag.camy-dy/cam.scale;
     clampCam();
   }
@@ -1238,6 +1380,24 @@ function pointerEnd(e){
   if(pinch.on&&ptrs.size<2)pinch.on=false;
   if(drag.on&&ptrs.size===0){
     drag.on=false;
+    if(elemDrag&&elemDrag.moved>=8){
+      const ed=elemDrag;elemDrag=null;
+      const s=ed.L._site;
+      if(s.seg===0&&inForbidden(s.x,s.y)){
+        ed.L.pos={seg:ed.seg,kind:s.kind,type:s.type,x:ed.ox,y:ed.oy,idx:s.idx,custom:true};
+        nSegs=recomputeLayout();
+        toast('此处是留白 · 不宜摆放');
+      }else{
+        Api.moveLetter(ed.L.id,s.seg,s.x,s.y)
+          .then(()=>toast('已摆好 · 位置只属于这幅卷'))
+          .catch(err=>{
+            ed.L.pos={seg:ed.seg,kind:s.kind,type:s.type,x:ed.ox,y:ed.oy,idx:s.idx,custom:true};
+            nSegs=recomputeLayout();toast(err.message);
+          });
+      }
+      return;
+    }
+    elemDrag=null;
     if(drag.moved<8&&Date.now()-drag.t<420)handleTap(drag.x,drag.y);
   }
 }
@@ -1287,7 +1447,11 @@ function openPop(L){
     ch.style.display='block';
     ch.textContent='和 · '+(src?('「'+src.text.slice(0,14)+(src.text.length>14?'…':'')+'」'):'前人题跋');
   }else ch.style.display='none';
-  const own=(L.author==='我');
+  const own=!!L.mine||L.author==='我';
+  const isOwner=ScrollCtx.server&&ScrollCtx.role==='owner';
+  $('#pHide').style.display=isOwner?'':'none';
+  $('#pHide').textContent=L.hidden?'显现':'隐藏';
+  $('#pDelete').style.display=isOwner?'':'none';
   $('#pPraise').style.display=own?'none':'';
   $('#pPraise').textContent=(L.stamp&&L.stamp.length)?('再赏一枚 · 已有'+L.stamp.length+'赏'):'赏一枚「賞」印';
   $('#pop').classList.add('show');
@@ -1304,6 +1468,25 @@ $('#pPraise').onclick=async()=>{
     toast('已盖一枚「賞」印 · 共 '+L.stamp.length+' 赏');
   }
   closePop();
+};
+$('#pHide').onclick=async()=>{
+  if(!popLetter)return;
+  const L=popLetter;
+  try{
+    const j=await Api.hideLetter(L.id,!L.hidden);
+    L.hidden=j.hidden;closePop();
+    toast(j.hidden?'已隐藏这条留言':'已显现这条留言');
+  }catch(e){toast(e.message)}
+};
+$('#pDelete').onclick=async()=>{
+  if(!popLetter)return;
+  const L=popLetter;
+  try{
+    await Api.deleteLetter(L.id);
+    lettersList=lettersList.filter(x=>x.id!==L.id);
+    nSegs=recomputeLayout();closePop();
+    toast('已删除这条留言');
+  }catch(e){toast(e.message)}
 };
 $('#pReply').onclick=()=>{
   if(!popLetter)return;
@@ -1327,7 +1510,10 @@ function openSheet(o){
   setTimeout(()=>{try{$('#txt').focus()}catch(e){}},260);
 }
 function closeSheet(){$('#sheet').classList.remove('show')}
-$('#bWrite').onclick=()=>openSheet({});
+$('#bWrite').onclick=()=>{
+  if(ScrollCtx.server&&ScrollCtx.role!=='owner'&&!ScrollCtx.guestbookOpen){toast('卷主已关闭留言入口');return}
+  openSheet({});
+};
 $('#bCancel').onclick=closeSheet;
 $$('#inkOpts button').forEach(b=>b.onclick=()=>{chosenInk=b.dataset.ink;$$('#inkOpts button').forEach(x=>x.classList.toggle('on',x===b))});
 $$('#layoutOpts button').forEach(b=>b.onclick=()=>{chosenLayout=b.dataset.layout;$$('#layoutOpts button').forEach(x=>x.classList.toggle('on',x===b))});
@@ -1352,7 +1538,7 @@ $('#bSubmit').onclick=async()=>{
   if(sheetMode.replyTo){
     letter.chant.seq=lettersList.filter(x=>x.chant&&x.chant.replyTo===sheetMode.replyTo).length+1;
   }
-  await Api.create(letter);
+  try{await Api.create(letter)}catch(e){toast(e.message);return}
   nSegs=recomputeLayout();
   myIds.push(letter.id);saveMine();
   closeSheet();
@@ -1430,8 +1616,45 @@ function placeStampAt(sx,sy){
 }
 
 /* ================= 我的卷 ================= */
+async function renderScrollTools(){
+  const box=$('#scrollTools');box.innerHTML='';
+  if(!ScrollCtx.server)return;
+  const mk=(label,fn,cls)=>{const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.onclick=fn;box.appendChild(b);return b};
+  if(ScrollCtx.role==='owner'){
+    mk('复制卷链接',async()=>{
+      const url=location.origin+location.pathname+'?s='+encodeURIComponent(ScrollCtx.id);
+      try{await navigator.clipboard.writeText(url);toast('卷链接已复制 · 发给朋友来留言')}
+      catch(e){toast(url)}
+    });
+    mk(ScrollCtx.guestbookOpen?'关闭留言入口':'开启留言入口',async()=>{
+      try{await Api.setGuestbook(!ScrollCtx.guestbookOpen);renderScrollTools();
+        toast(ScrollCtx.guestbookOpen?'留言入口已开启':'留言入口已关闭')}
+      catch(e){toast(e.message)}
+    });
+    mk('拖动卷面意象即可摆放',()=>toast('按住任意舟、树、亭、碑拖动，松手落位'));
+  }else{
+    mk(ScrollCtx.saved?'已存入我留过的卷':'存入我留过的卷',async()=>{
+      try{await Api.saveScroll();renderScrollTools();toast('已存入 · 下次从「我的卷」回访')}
+      catch(e){toast(e.message)}
+    });
+    mk('去我的卷',async()=>{
+      try{
+        let sid=ScrollCtx.myScrollId;
+        if(!sid){const j=await apiFetch('/api/scrolls',{method:'POST',body:{}});sid=j.scrollId}
+        location.search='?s='+encodeURIComponent(sid);
+      }catch(e){toast(e.message)}
+    });
+    try{
+      const saved=await Api.savedList();
+      saved.filter(x=>x.id!==ScrollCtx.id).forEach(x=>{
+        mk('回访 · '+(x.title||x.id),()=>{location.search='?s='+encodeURIComponent(x.id)},'savedLink');
+      });
+    }catch(e){}
+  }
+}
 $('#bMine').onclick=()=>{
-  const list=lettersList.filter(l=>l.author==='我');
+  renderScrollTools();
+  const list=lettersList.filter(l=>l.mine||l.author==='我');
   const box=$('#mineList');
   if(!list.length){box.innerHTML='<div class="empty">卷上还没有你的笔墨</div>'}
   else{
@@ -1539,30 +1762,52 @@ $('#bSound').onclick=()=>{
   }
 };
 
-/* ================= 二维码（纯 JS，版本 1-L，字节模式） ================= */
+/* ================= 二维码（纯 JS，版本 1–8 L，字节模式，可编码真实卷链接） ================= */
 function qrMatrix(text){
-  const bytes=[];for(let i=0;i<text.length&&i<17;i++)bytes.push(text.charCodeAt(i)&255);
+  const bytes=Array.from(new TextEncoder().encode(text));
+  /* [每块纠错码数, 块数, 每块数据码数, 对齐中心, 余数位]，L 级 */
+  const VT=[
+    [7,1,19,[],0],[10,1,34,[6,18],7],[15,1,55,[6,22],7],[20,1,80,[6,26],7],
+    [26,1,108,[6,30],7],[18,2,68,[6,34],7],[20,2,78,[6,22,38],0],[24,2,97,[6,24,42],0]
+  ];
+  let ver=0;
+  for(let i=0;i<VT.length;i++){
+    const cap=VT[i][1]*VT[i][2];
+    if(bytes.length+2<=cap){ver=i+1;break}
+  }
+  if(!ver)throw new Error('QR content too long');
+  const [ecLen,nBlocks,blockData,align,remBits]=VT[ver-1];
+  const totalData=nBlocks*blockData;
   const bits=[];const push=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push((v>>i)&1)};
-  push(4,4);push(bytes.length,8);bytes.forEach(b=>push(b,8));push(0,4);
+  push(4,4);push(bytes.length,8);bytes.forEach(b=>push(b,8));
+  push(0,Math.min(4,totalData*8-bits.length));
   while(bits.length%8)bits.push(0);
   const data=[];for(let i=0;i<bits.length;i+=8){let b=0;for(let j=0;j<8;j++)b=(b<<1)|bits[i+j];data.push(b)}
-  let pad=0;while(data.length<19){data.push(pad++%2?0x11:0xEC)}
+  let pad=0;while(data.length<totalData){data.push(pad++%2?0x11:0xEC)}
   const EXP=[],LOG=[];let xx=1;
   for(let i=0;i<255;i++){EXP[i]=xx;LOG[xx]=i;xx<<=1;if(xx&256)xx^=0x11D}
   const gmul=(a,b)=>(a&&b)?EXP[(LOG[a]+LOG[b])%255]:0;
   let gen=[1];
-  for(let i=0;i<7;i++){
+  for(let i=0;i<ecLen;i++){
     const ng=new Array(gen.length+1).fill(0);
     for(let j=0;j<gen.length;j++){ng[j]^=gen[j];ng[j+1]^=gmul(gen[j],EXP[i])}
     gen=ng;
   }
-  const res=data.slice();
-  for(let i=0;i<19;i++){
-    const f=res[i];if(!f)continue;
-    for(let j=1;j<8;j++)res[i+j]^=gmul(gen[j],f);
+  const blocks=[],ecs=[];
+  for(let b=0;b<nBlocks;b++){
+    const blk=data.slice(b*blockData,(b+1)*blockData);
+    blocks.push(blk);
+    const res=blk.concat(new Array(ecLen).fill(0));
+    for(let i=0;i<blockData;i++){
+      const f=res[i];if(!f)continue;
+      for(let j=1;j<=ecLen;j++)res[i+j]^=gmul(gen[j],f);
+    }
+    ecs.push(res.slice(blockData));
   }
-  const code=data.concat(res.slice(19));
-  const N=21,M=[],FUN=[];
+  const code=[];
+  for(let i=0;i<blockData;i++)for(let b=0;b<nBlocks;b++)code.push(blocks[b][i]);
+  for(let i=0;i<ecLen;i++)for(let b=0;b<nBlocks;b++)code.push(ecs[b][i]);
+  const N=17+4*ver,M=[],FUN=[];
   for(let r=0;r<N;r++){M.push(new Array(N).fill(0));FUN.push(new Array(N).fill(false))}
   function finder(r0,c0){
     for(let r=-1;r<=7;r++)for(let c=-1;c<=7;c++){
@@ -1578,10 +1823,28 @@ function qrMatrix(text){
   }
   finder(0,0);finder(0,N-7);finder(N-7,0);
   for(let i=8;i<N-8;i++){FUN[6][i]=true;M[6][i]=(i%2===0)?1:0;FUN[i][6]=true;M[i][6]=(i%2===0)?1:0}
+  for(const ar of align)for(const ac of align){
+    if((ar===6&&ac===6)||(ar===6&&ac===N-7)||(ar===N-7&&ac===6))continue;
+    for(let r=-2;r<=2;r++)for(let c=-2;c<=2;c++){
+      FUN[ar+r][ac+c]=true;
+      M[ar+r][ac+c]=(Math.max(Math.abs(r),Math.abs(c))!==1)?1:0;
+    }
+  }
   FUN[N-8][8]=true;M[N-8][8]=1;
   for(let i=0;i<9;i++){FUN[8][i]=true;FUN[i][8]=true}
   for(let i=0;i<8;i++){FUN[N-1-i][8]=true;FUN[8][N-1-i]=true}
+  if(ver>=7){
+    let vinfo=ver;
+    for(let i=0;i<12;i++)vinfo=(vinfo<<1)^(((vinfo>>11)&1)?0x1F25:0);
+    const vbits=(ver<<12)|(vinfo&0xFFF);
+    for(let i=0;i<18;i++){
+      const bit=(vbits>>i)&1;
+      M[Math.floor(i/3)][i%3+N-11]=bit;FUN[Math.floor(i/3)][i%3+N-11]=true;
+      M[i%3+N-11][Math.floor(i/3)]=bit;FUN[i%3+N-11][Math.floor(i/3)]=true;
+    }
+  }
   const db=[];for(const b of code)for(let i=7;i>=0;i--)db.push((b>>i)&1);
+  for(let i=0;i<remBits;i++)db.push(0);
   let di=0,up=true;
   for(let col=N-1;col>0;col-=2){
     if(col===6)col--;
@@ -1597,7 +1860,7 @@ function qrMatrix(text){
     }
     up=!up;
   }
-  const fd=0b01000;
+  const fd=0b01000; /* L 级 + 掩模 0 */
   let tmp=fd<<10;
   for(let i=14;i>=10;i--){if(tmp&(1<<i))tmp^=0x537<<(i-10)}
   const fmt=((fd<<10)|tmp)^0x5412;
@@ -1646,7 +1909,7 @@ function makeShare(){
   const cc={x:cam.x,y:cam.y,scale:cam.scale};
   paintScene(x,cc,view.w,view.h,performance.now(),cw/view.w,{noSnow:true,noPrune:true,bg:'#E3C595'});
   x.setTransform(1,0,0,1,0,0);
-  let mat=null;try{mat=qrMatrix('QIANLI-2027')}catch(e){}
+  let mat=null;try{mat=qrMatrix(ScrollCtx.server?(location.origin+location.pathname+'?s='+encodeURIComponent(ScrollCtx.id)):'QIANLI-2027')}catch(e){}
   if(mat){
     const qs=Math.round(cw*0.14), bk=Math.round(qs*0.16), pad=Math.round(cw*0.03);
     const [qx,qy]=qrCorner(cc,cw,ch,qs,pad);
@@ -1704,6 +1967,7 @@ function endZero(finished){
   if(finished&&!zeroDoneFlag){
     zeroDoneFlag=true; zeroDoneT=performance.now();
     try{localStorage.setItem(KEY_ZERO,'1')}catch(e){}
+    if(ScrollCtx.server)Api.zeroPlayed();
     toast('二〇二七 · 新元启卷，万象入画');
   }
 }
@@ -2004,6 +2268,9 @@ function checkZeroAuto(){
   try{
     const now=Date.now();
     const t0=new Date(2027,0,1,0,0,0).getTime();
+    if(ScrollCtx.server&&ScrollCtx.zeroShouldPlay&&!zeroState&&now>=t0){
+      ScrollCtx.zeroShouldPlay=false;startZero(false);return;
+    }
     if(!zeroDoneFlag&&!zeroState&&now>=t0-10000&&now<t0+4000){
       const back=clamp(now-(t0-10000),0,9500);
       startZero(false,back);
@@ -2039,6 +2306,7 @@ async function init(){
   try{const ms=JSON.parse(localStorage.getItem(KEY_SEAL)||'null');if(ms&&ms.char)mySeal=ms}catch(e){}
   try{const ids=JSON.parse(localStorage.getItem(KEY_MINE)||'[]');if(Array.isArray(ids))myIds=ids}catch(e){}
   try{zeroDoneFlag=localStorage.getItem(KEY_ZERO)==='1'}catch(e){}
+  if(ScrollCtx.server)zeroDoneFlag=!ScrollCtx.zeroShouldPlay&&Date.now()>=new Date(2027,0,1).getTime();
   if(zeroDoneFlag)zeroDoneT=performance.now()-8000;
   bgImg.onload=()=>{bgReady=true;buildFog()};
   bgImg.onerror=()=>{toast('底图 bg.webp 未加载 · 请与 index.html 放在同一目录')};
