@@ -5,12 +5,17 @@
 > 仓库：`liufan-eats-code/qianli-jiangshan`，以 `main` 最新提交为准（写作时为 `40412a3`）。开工先 `git pull`，不要以对话记忆为准。
 > 先读：`README.md`、`docs/DESIGN-per-owner-scroll.md`、`docs/HANDOFF_PROMPT.md`（红线与代码地图在后者第 4、6 节）。
 
+![底图禁区、固定物与落点叠加核对图](assets/bg-zone-overlay.png)
+
+*附图：`docs/assets/bg-zone-overlay.png`（2048×901 预览，底色为 `site/bg.webp` 4096×1462）。红＝禁区，金＝天空留白，青＝小舟水域，绿＝树/亭/碑陆地，紫＝原图固定物。*
+
 ---
 
 ## 1. 已确认的事实（不要再问）
 
 - **底图确认（2026-12-22 用户确认）**：用户上传的 `104904.webp` 就是仓库当前的 `site/bg.webp`（**4096×1462，WebP，2.80:1**）。同一张图，**不替换、不压缩、不裁剪、不重画**，无需在 README 再登记替换原因（README 已有 4096×1462 记录）。用户口述"约 3:1"，实测是 2.80:1。
-- 本轮之前只做过只读审阅与一张叠加核对图（`/root/workplace/bg-zone-overlay.png`，不在仓库内），**尚未写任何代码**，仓库仍是干净的原状。
+- 本轮之前只做过只读审阅与一张叠加核对图（已随仓库上传：`docs/assets/bg-zone-overlay.png`），**尚未写任何代码**，仓库仍是干净的原状。
+- **授权**：本规划师被视为用户的代表，对 §6 的 D1–D9 有最终决定权（"全权规划"）；规划师拍板的结果请写入 `docs/PLAN-sprite-customization.md` 并直接驱动实现，无需再等用户回复。
 
 ## 2. 目标（用户原话复述）
 
