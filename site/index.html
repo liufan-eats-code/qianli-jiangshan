@@ -156,6 +156,7 @@ const BREATH_FAR={dx:6,alpha:0.05};       // 远景：雾岚/云雾
 const BREATH_GLOW_ALPHA=0.08;             // 江面水光/红日光晕
 const BREATH_SNOW_DX=1;                   // 雪片横向同相摆动
 let breathEnv=1;                          // 零点潮汐暂停/缓入包络 0..1
+function breathPx(v){return v/Math.max(0.05,cam.scale)}  /* 幅度 px 指屏幕像素，换算到世界坐标 */
 function breathPhase(){
   if(reduceMotion)return 0;
   const t=(Date.now()%BREATH_PERIOD)/BREATH_PERIOD;
@@ -757,7 +758,7 @@ function drawMist(ctx, now, camx){
     const k=clamp((now-mistT[i])/2200,0,1);
     const bp=breathPhase();
     const par=reduceMotion?0:(((camx||0)*0.012*(i+1))%W);
-    let x0=-i*617-par+bp*BREATH_FAR.dx; x0=((x0%W)+W)%W-W;
+    let x0=-i*617-par+bp*breathPx(BREATH_FAR.dx); x0=((x0%W)+W)%W-W;
     ctx.save(); ctx.globalAlpha=k*(0.68+0.06*i)*(1+bp*BREATH_FAR.alpha);
     ctx.drawImage(fogTex,x0,0,W,H);
     ctx.drawImage(fogTex,x0+W,0,W,H);
@@ -786,7 +787,7 @@ function drawRamCloud(ctx, now){
   if(spring){ if(!ramOpenT)ramOpenT=now; open=clamp((now-ramOpenT)/2000,0,1); }
   if(open>=1)return;
   const bp=breathPhase();
-  const cx=RAM.xp/100*W+bp*BREATH_FAR.dx;
+  const cx=RAM.xp/100*W+bp*breathPx(BREATH_FAR.dx);
   const cy=RAM.yp/100*H-open*76;
   const breathe=1+0.006*bp;
   ctx.save(); ctx.globalAlpha=(1-open*0.97)*(1+bp*BREATH_FAR.alpha);
@@ -870,7 +871,7 @@ let forceNight=false;
 function lightsOn(){ if(forceNight)return true; const h=new Date().getHours(); return h>=18||h<6; }
 function drawGlow(ctx,x,y,r,a,ph,now){
   const bp=breathPhase();
-  const b=1+bp*0.24; x=x; y=y+bp*BREATH_MID.dy; r=r*(1+bp*BREATH_MID.scale);
+  const b=1+bp*0.24; x=x; y=y+bp*breathPx(BREATH_MID.dy); r=r*(1+bp*BREATH_MID.scale);
   const g=ctx.createRadialGradient(x,y,0,x,y,r);
   g.addColorStop(0,'rgba(255,216,126,'+(0.70*a*b)+')');
   g.addColorStop(.36,'rgba(255,190,90,'+(0.30*a*b)+')');
@@ -909,7 +910,7 @@ function drawWaterGlow(ctx, now){
   ctx.fillStyle=g; ctx.fillRect(0,H*0.58,W,H*0.38);
   /* 雁阵与瀑布处的中景微光（缩放/纵移随呼吸） */
   for(const spot of [[0.472*W,0.30*H,190],[0.335*W,0.52*H,120]]){
-    const r=spot[2]*(1+bp*BREATH_MID.scale), y=spot[1]+bp*BREATH_MID.dy;
+    const r=spot[2]*(1+bp*BREATH_MID.scale), y=spot[1]+bp*breathPx(BREATH_MID.dy);
     const rg=ctx.createRadialGradient(spot[0],y,0,spot[0],y,r);
     rg.addColorStop(0,'rgba(255,232,190,'+(0.05+0.04*bp)+')');
     rg.addColorStop(1,'rgba(255,232,190,0)');
@@ -923,7 +924,7 @@ function drawStamps(ctx, sg){
   for(const st of stamps){
     const seg=Math.floor(st.x/W); if(seg!==sg)continue;
     const lx=st.x-seg*W, bp=breathPhase();
-    ctx.save(); ctx.translate(lx,st.y+bp*BREATH_NEAR.dy); ctx.scale(1+bp*BREATH_NEAR.scale,1+bp*BREATH_NEAR.scale);
+    ctx.save(); ctx.translate(lx,st.y+bp*breathPx(BREATH_NEAR.dy)); ctx.scale(1+bp*BREATH_NEAR.scale,1+bp*BREATH_NEAR.scale);
     drawSealMark(ctx,-28,-28,56,st.seal||'印',st.custom,st.rot||0);
     ctx.restore();
   }
@@ -1229,7 +1230,7 @@ function drawElement(ctx,it,now,opts){
   const bp=breathPhase();
   const dragging=elemDrag&&elemDrag.L===L&&elemDrag.moved>=8;
   ctx.save();
-  ctx.translate(s.x,s.y+bp*BREATH_NEAR.dy);
+  ctx.translate(s.x,s.y+bp*breathPx(BREATH_NEAR.dy));
   const bs=(1+bp*BREATH_NEAR.scale)*(dragging?1.06:1);
   ctx.scale(bs,bs);
   if(dragging){
