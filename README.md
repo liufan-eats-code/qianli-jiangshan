@@ -12,7 +12,8 @@
 - 意象定制（2026-12-22，按 `docs/PLAN-sprite-customization.md` 的元旦前 MVP）：落点判定前后端统一（`landingOk` / `landing_ok`：边界、天空、禁区位、固定物、陆水区域、间距），题款左上与右下都禁；手势改为**长按 350ms 拎起 → 拖动（绿/红判定框）→ 松手校验落位**，点已摆放的意象可「归位」（`/pos` `reset=true`）；`letters` 扩展 `sprite_id / scale / rotation`，预留 `site/sprites/<id>.png` 外部素材，缺图时画占位框（程序化旧绘制不变）；卷主可 `POST /letters` `kind=sprite` 创建自留意象（访客 404）。18 件素材已入库并生效（`site/sprites/`，512×512、单件 ≤60 KB、合计 856 KB，缺图回落占位框；测试有素材预算断言）；双指缩放元素、同屏 40 件降级、自留意象前端入口、`SPRITES=0` 开关仍待做，详见 `docs/AI-PLANNER-HANDOVER.md`。
 - 恢复码（2026-12-22 纳入 MVP）：建卷生成 20 位去易混字符恢复码，只展示一次，服务端只存加盐哈希；找回绑定新设备、旧设备降访客、旧码轮换失效；找回按 IP+设备限频每小时 5 次。访客调用他人卷卷主接口统一 404。
 - 底图意象自由搭建（2026-12-22，`docs/PLAN-breathing-code-background-v2.md` §4.4 服务端先行）：新表 `scene_entities`，`GET /api/scrolls/:id` 附带 `scene`，卷主 `POST .../scene/:entityId` 存位/归位、`POST .../scene/reset-all` 全重置，访客 404；前端拖动接入待 P8。
-- 代码背景 P5 实测（2026-12-22）：`bg.webp` 矢量化复刻的**三条硬指标不能同时满足**（≤8000 节点档 SSIM 0.55；gz ≤400 KB 档最好 0.672；放开到 97 万节点 / 21.6 MB 也只到 0.881，`SSIM ≥0.92` 达不到）。产物 `tools/vectorize/build_scene.py`、`tools/vectorize/stats.json`、`site/scene-data.js`（compact 档 2.33 MB / gz 436 KB，仅 `?bg=code` 时加载，默认路径不受影响）、`docs/REPORT-p5-replica.md` + `docs/assets/p5-replica-compare.jpg`。**等用户拍板 A/B/C 后才进 P6**。
+- 代码背景 P5 实测（2026-12-22）：`bg.webp` 矢量化复刻的**三条硬指标不能同时满足**（≤8000 节点档 SSIM 0.55；gz ≤400 KB 档最好 0.672；放开到 97 万节点 / 21.6 MB 也只到 0.881，`SSIM ≥0.92` 达不到）。产物 `tools/vectorize/build_scene.py`、`tools/vectorize/stats.json`、`site/scene-data.js`（compact 档 2.33 MB / gz 436 KB，仅 `?bg=code` 时加载，默认路径不受影响）、`docs/REPORT-p5-replica.md` + `docs/assets/p5-replica-compare.jpg`。用户 2026-12-23 选 **C 程序化重绘**（v2 的节点/体积/SSIM 指标全部作废，唯一标准是「手机上第一眼好看、第一分钟玩得顺」）。
+- 代码重绘底图 P6（2026-12-23，进行中）：`site/scene-bg.js`（36 KB，纯 Canvas 2D，无图片/外链/`Math.random`，同输入逐像素一致）对外只暴露 `window.QL_SCENE = {W,H,render(ctx,vw,vh)}`；源码 `tools/scene/scene.src.js` 经 `tools/scene/build_scene_bg.py` 打包。`site/index.html` 新增 `?bg=code` 开关：默认仍走 `bg.webp`，带参数时启动即用代码画布替换 `bgImg`（`window.__ql.bgMode / bgMs` 可查，渲染失败自动回退原图）。当前画面：天空云气、红日、6 层 20+ 座山（皴擦/苔点/松树）、云雾带、水面反光与倒影、4 只飞鹤、渔舟、双瀑布、亭、三拱桥、红梅；色调 mean 已对齐原图（190.7/171.7/125.7 vs 194.5/170.6/125.9）。Node 侧 1600×571 渲染约 330–450 ms（浏览器里首次约 1–2 s，预渲染到离屏 canvas）。**已知不足**：高频细节只到原图 74%、山形偏圆丘、中下段偏空、亭桥舟鹤偏图标感、白鹿未画。待办：P7 真实动态、P8 意象拖动+双指缩放、P9 性能降级与默认切换。详见 `docs/PLAN-P6-procedural-scene.md`。
 - 审核与限频：审核服务不可用时留言入待审队列（不公开、不丢弃，恢复后自动处理）；限频含设备、IP（加盐哈希、仅限频、不返回）与单卷总留言上限。
 - 未做/待定：真实内容审核服务接入（现为本地词表兜底 + 外部接口预留 + 待审队列）、部署域名与 HTTPS、真机视觉回归；拖尾续纸已随布局引擎工作（满 72 条/段自动续段），跨卷唱和/寻宝沿用前端现状。
 - 底图规格已定（2026-12-22 用户确认）：4096×1462，每段 72 条（56 锚位 + 16 江面题字），满段拖尾续纸。
@@ -22,6 +23,7 @@
 - `docs/AI-PLANNER-BRIEF.md` — 给下一阶段 AI 规划师的任务书：意象定制需求、禁区/落点、现状缺口与待决策项
 - `docs/AI-PLANNER-HANDOVER.md` — 换规划师交接书（2026-12-22，基准提交 `d0c7c3d`）：已落地/未落地清单、实测数据、红线、给新规划师的输出要求
 - `docs/PLAN-sprite-customization.md` — 规划师定案：意象定制（sprite）的分阶段计划、判定函数规格、手势状态机、测试与验收
+- `docs/PLAN-P6-procedural-scene.md` — P6 后续计划：代码重绘底图 + 真实动态 + 意象拖动（P6–P9 验收与红线）
 - `docs/PLAN-breathing-code-background-v2.md` — 规划师定案 v2：把底图拆成意象层、代码重绘 + 真实动态 + 意象自由拖动（P5–P9 分阶段、验收与红线）
 - `docs/REPORT-p5-replica.md` — P5 复刻保真实测报告：量化/vtracer 扫描数据、为什么 SSIM 上不去、给用户的三条路（A 保真放宽体积 / B 按预算 0.67 档 / C 程序化重绘）
 - `docs/assets/bg-zone-overlay.png` — 底图禁区/固定物/落点叠加核对图（2048×901）
