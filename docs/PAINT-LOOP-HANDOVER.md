@@ -18,22 +18,25 @@
 | 东西 | 位置 |
 |---|---|
 | 原图（4096×1462） | `site/bg.webp` |
-| 原图 1600 宽全景（对比用） | `/tmp/orig_full.png` |
-| 原图竖屏机位（780×1688） | `/tmp/orig_p.png` |
+| 渲染成 PNG | `python3 tools/scene/paintloop/shot.py` → `/tmp/paintloop/got_full.png`（无头 chromium 直接跑 `site/scene-bg.js`，4096×1462） |
 | 场景源码（改这个） | `tools/scene/scene.src.js`（约 850 行） |
 | 构建 | `python3 tools/scene/build_scene_bg.py` → 写 `site/scene-bg.js`（**HEAD 常量 + 源码 + FOOT 导出，别改坏**） |
-| 全景对比 | `node /tmp/scenerender/cmp.js` → `/tmp/cmp_full.png`（上原图、下代码）、`/tmp/v_full.png`（代码 1600 宽） |
-| 竖屏机位对比 | 同一条命令 → `/tmp/cmp_p.png`（左原图、右代码）、`/tmp/v_p.png` |
-| 指标 | `python3 /tmp/scenerender/metrics.py` → 整体 SSIM / 平均色差 / 4×4 网格 / 高频能量，并写 `/tmp/diff_full.png` |
-| 浏览器实拍 | 本地服务 `http://127.0.0.1:8791/`（若没在跑：`cd /root/workplace/qianli-jiangshan && HOST=127.0.0.1 PORT=8791 QIANLI_DB=/tmp/shot.db nohup python3 server/server.py >/tmp/shot-server.log 2>&1 &`），`cd /tmp && python3 shot.py <url> <out.png> <w> <h> <dpr> <waitMs>` |
+| 对比图 | `python3 tools/scene/paintloop/cmp.py` → `/tmp/paintloop/cmp_full.png`（上原图、下代码）、`cmp_portrait.png`（左原图右代码，中央 676px 竖屏机位）、`cmp_q1.png` / `cmp_q2.png`（1:1 局部） |
+| 指标 | `python3 tools/scene/paintloop/metrics.py` → SSIM(1024,RGB) / SSIM(gray) / 平均绝对色差 / 均值 / std / 高频（Laplacian std）+ 4×4 网格 + `/tmp/paintloop/diff_full.png` |
 | 已有历史 | `docs/PLAN-P6-procedural-scene.md`、`docs/assets/p6a3-*.jpg`（第三轮前后的对比） |
 
-局部细看很好用：用 PIL 从 `/tmp/orig_full.png` 和 `/tmp/v_full.png` **同一坐标**裁同一块，
-把两块拼成左右对比再 `read_image`（建议裁 400×300 上下的 1:1 局部）。
+局部细看很好用：用 PIL 从 `site/bg.webp` 和 `/tmp/paintloop/got_full.png` **同一坐标**裁同一块，
+拼成左右对比再 `read_image`（`cmp.py` 已给 q1/q2 两个 900×560 的 1:1 例子，可照抄改坐标）。
 
-**基线（2026-12-23，第三轮结束时）**：整体 SSIM `0.3271`，平均绝对色差 `40.6`，
-均值 A(194.6,170.6,125.9) / B(193.7,178.0,136.7)，std 54.9 / 51.6，高频比 1.00。
-4×4 网格里最差的是第 2 行（y≈1/4~1/2，山体带）：SSIM 只有 0.15~0.31。
+**基线（2026-12-23，R3 结束时，用现在这套新工具重标定）**：
+SSIM(1024,RGB) `0.3119`（gray `0.3150`）、平均绝对色差 `34.4`、
+均值 A(197.8,169.2,125.0) / B(200.9,174.5,125.4)、std 55.2 / 48.7、高频 A 9.8 / B 17.4。
+4×4 网格（SSIM/色差）：
+`0.663/20 · 0.790/8 · 0.769/11 · 0.600/27` /
+`0.309/47 · 0.455/35 · 0.415/38 · 0.412/49` /
+`0.324/45 · 0.347/43 · 0.306/40 · 0.317/43` /
+`0.461/31 · 0.398/43 · 0.454/41 · 0.488/29`。
+（旧 `/tmp/scenerender` 那套工具随机器重启丢了，数值口径与上面不同，从现在起以新工具为准。）
 
 ## 3. 当前已知的差距（第三轮结束时 lead 的判断，供你起步）
 
@@ -62,7 +65,7 @@
 
 ## 5. 迭代协议（和 lead 的循环）
 
-1. 你改 → 构建 → `node /tmp/scenerender/cmp.js` → 看 `/tmp/cmp_full.png`、`/tmp/cmp_p.png` 与 1:1 局部 →
+1. 你改 → 构建 → `shot.py` + `cmp.py` → 看 `/tmp/paintloop/cmp_full.png`、`cmp_portrait.png` 与 `cmp_q1/q2` 1:1 局部 →
    自己挑最丑的三处再改，如此至少 3~5 个内部小循环，觉得这一轮明显进步了，**停下来交付**。
 2. 交付时回一段：本轮改了什么（列表）＋指标前后对比（SSIM/色差/高频）＋你觉得还差点什么＋
    对比图路径。**不要贴长代码**。
