@@ -116,7 +116,7 @@ function scMount(x,o){
   var g=x.createLinearGradient(0,ymin,0,base);
   if(o.grev){
     /* 顶部受云雾罩染偏亮，中段山骨最深，山脚再化开 */
-    g.addColorStop(0,scR(o.gtop||'#dcd9b8',A*.95));g.addColorStop(.12,scR(o.gtop||'#dcd9b8',A*.95));
+    g.addColorStop(0,scR(o.gtop||'#4f7d72',A*.98));g.addColorStop(.10,scR(o.gtop||'#4f7d72',A*.98));
     g.addColorStop(.24,scR(o.gcore||'#25463e',A*.99));g.addColorStop(.44,scR(o.gcore||'#25463e',A*.97));
     g.addColorStop(.60,scR(cols[1],A*.92));g.addColorStop(.74,scR(cols[3],A*.88));
     g.addColorStop(.88,scR(cols[4],A*.55));g.addColorStop(.96,scR(cols[4],A*.22));
@@ -169,6 +169,43 @@ function scMount(x,o){
     var rr=Math.min(hh*.30,hgt*.26);
     scBlob(x,dk,px-rr*.42,py+hh*.30,rr,rr*.80,.40*A);
     scBlob(x,hi,px+rr*.45,py+hh*.05,rr*.86,rr*.42,.34*A);
+  }
+  /* 受光岩面：赭黄/淡青提亮块，制造山体内部明暗起伏 */
+  var NLT=(o.lit===undefined?Math.round(hgt/(H*.024)):o.lit);
+  for(q=0;q<NLT;q++){
+    var lx=p[0][0]+r()*(p[n][0]-p[0][0]);
+    var ltop=scTop(p,lx),lfr=(.04+.62*Math.pow(r(),1.25));
+    var ly=ltop+(base-ltop)*lfr;
+    var lwv=hgt*(.09+r()*.20);
+    scBlob(x,r()<.52?'#e3c68d':(r()<.6?'#adc5a4':'#efdcb0'),lx,ly,lwv,lwv*(.34+r()*.5),(.11+r()*.21)*A);
+  }
+  /* 岩面分界：由峰顶向下放射的折线；一侧压暗、一侧提亮，形成体块 */
+  var NRB=(o.rib===undefined?3:o.rib);
+  for(q=0;q<NRB;q++){
+    var ridx=(hs2.length?hs2[q%hs2.length]:(3+((r()*(n-6))|0)));
+    var rpx=p[ridx][0],rpy=p[ridx][1],rh0=base-rpy;
+    if(rh0<hgt*.22)continue;
+    var dir=(r()<.5?-1:1),nseg=4+((r()*3)|0),pts=[],s2;
+    for(s2=0;s2<=nseg;s2++){
+      var tt=s2/nseg;
+      pts.push([rpx+dir*rh0*(tt*(.20+r()*.16))+(fbm(tt*3.1+q*7.3,sd+q,2)-.5)*rh0*.20,
+                rpy+tt*rh0*(.78+r()*.18)]);
+    }
+    var wA=rh0*(.085+r()*.075);
+    /* 暗面 */
+    x.beginPath();x.moveTo(pts[0][0],pts[0][1]);
+    for(s2=1;s2<pts.length;s2++)x.lineTo(pts[s2][0],pts[s2][1]);
+    for(s2=pts.length-1;s2>=0;s2--)x.lineTo(pts[s2][0]-dir*wA*(.55+.30*(s2%2)),pts[s2][1]);
+    x.closePath();x.fillStyle=scR('#1c3a33',(.08+r()*.07)*A);x.fill();
+    /* 亮面（赭黄/淡青岩壁） */
+    x.beginPath();x.moveTo(pts[0][0],pts[0][1]);
+    for(s2=1;s2<pts.length;s2++)x.lineTo(pts[s2][0],pts[s2][1]);
+    for(s2=pts.length-1;s2>=0;s2--)x.lineTo(pts[s2][0]+dir*wA*(.50+.28*(s2%2)),pts[s2][1]);
+    x.closePath();x.fillStyle=scR(r()<.45?'#c8a266':'#9dba9b',(.09+r()*.12)*A);x.fill();
+    /* 分界线 */
+    x.beginPath();x.moveTo(pts[0][0],pts[0][1]);
+    for(s2=1;s2<pts.length;s2++)x.lineTo(pts[s2][0]+(r()-.5)*14,pts[s2][1]);
+    x.strokeStyle=scR('#16302a',(.14+r()*.12)*A);x.lineWidth=1.2+r()*1.2;x.lineCap='round';x.stroke();
   }
   /* 山石轮廓小笔（折线rock marks） */
   var NRK=(o.rock===undefined?18:o.rock);
@@ -223,21 +260,25 @@ function scMount(x,o){
     x.lineTo(fx+fw*.88*fsg,fy+fh*.80);
     x.lineTo(fx+fw*.26*fsg,fy+fh);
     x.closePath();
-    x.fillStyle=scR(r()<.55?cols[0]:cols[3],(.14+r()*.20)*fadeF);x.fill();
+    x.fillStyle=scR(r()<.5?cols[0]:'#c9a163',(.17+r()*.23)*fadeF);x.fill();
     x.strokeStyle=scR('#1b2d27',(.14+r()*.22)*fadeF);x.lineWidth=1.2+r()*1.4;x.stroke();
   }
   /* 皴擦短笔 */
   var NS=(o.stroke===0?0:(o.stroke===undefined?30:o.stroke));
   for(q=0;q<NS;q++){
-    var spx=p.x0+r()*(p.x1-p.x0),sty=scTop(p,spx),sd2=Math.pow(r(),1.5);
-    var spy=sty+(base-sty)*sd2*.85;
-    if(sd2>.86)continue;
+   var ccx=p.x0+r()*(p.x1-p.x0),ccy0=scTop(p,ccx),ccd=.06+Math.pow(r(),1.35)*.74;
+   var ccy=ccy0+(base-ccy0)*ccd,cnum=3+((r()*4)|0);
+   for(var cu=0;cu<cnum;cu++){
+    var spx=Math.max(p.x0,Math.min(p.x1,ccx+(r()-.5)*hgt*.22)),sty=scTop(p,spx);
+    var sd2=Math.min(.86,Math.max(.02,ccd+(r()-.5)*.12));
+    var spy=Math.min(base-3,ccy+(r()-.5)*hgt*.14);
+    if(spy<sty+3)spy=sty+3+r()*10;
     var L=Math.max(16,hgt*(.055+r()*.155));
     var xa2=Math.max(p.x0,Math.min(p.x1,spx-L*.5)),xb2=Math.max(p.x0,Math.min(p.x1,spx+L*.5));
     var ang=Math.atan2(scTop(p,xb2)-scTop(p,xa2),Math.max(1,xb2-xa2))*.40+1.5708*.60+(r()-.5)*.42;
     var ll=L*(.40+r()*.60),nsub=2+((r()*4)|0);
-    var fadeS=Math.max(.06,1-sd2*.95);
-    var scol=scR(r()<.6?'#16261f':(r()<.6?cols[0]:cols[3]),(.24+r()*.34)*fadeS),slw=1.2+r()*2.2;
+    var fadeS=Math.max(.34,1-sd2*.62);
+    var scol=scR(r()<.6?'#16261f':(r()<.6?cols[0]:cols[3]),(.16+r()*.24)*fadeS),slw=1.2+r()*2.2;
     for(var m2=0,ox2=0,oy2=0;m2<nsub;m2++){
       x.beginPath();x.moveTo(spx+ox2,spy+oy2);
       x.quadraticCurveTo(spx+ox2+Math.cos(ang)*ll*.5+(r()-.5)*ll*.14,spy+oy2+Math.sin(ang)*ll*.5+(r()-.5)*ll*.14,
@@ -245,13 +286,16 @@ function scMount(x,o){
       x.strokeStyle=scol;x.lineWidth=slw;x.stroke();
       ox2+=(r()-.5)*ll*.30;oy2+=ll*(.35+r()*.35);
     }
+   }
   }
   /* 苔点 */
   var ND=(o.dot===0?0:(o.dot===undefined?18:o.dot));
   for(q=0;q<ND;q++){
-    var di=2+((r()*(n-4))|0),k2=1+((r()*3)|0);
+    var di=2+((r()*(n-4))|0),k2=3+((r()*6)|0);
+    var dbx=p[di][0]+(r()-.5)*40,dby=p[di][1]+r()*34;
     for(var m=0;m<k2;m++)
-      scEll(x,p[di][0]+(r()-.5)*46,p[di][1]+r()*26,3+r()*6,2+r()*4,scR('#17271f',.38+r()*.42));
+      scEll(x,dbx+(r()-.5)*34,dby+(r()-.5)*22,3+r()*6,2.4+r()*4.4,scR('#15251e',.32+r()*.34));
+    if(r()<.4)scEll(x,dbx+(r()-.5)*60,dby+18+r()*22,4+r()*7,3+r()*4,scR('#17271f',.26+r()*.24));
   }
   x.restore();/* clip end */
 
@@ -275,11 +319,11 @@ function scMount(x,o){
       for(j=-10;j<=10;j+=2)if(p[i+j][1]<p[i][1]-.5){pk2=false;break}
       if(pk2){if(r()>tr*1.2)continue}
       else if(r()>tr*.10)continue;
-      if(p[i][0]-lastx<95)continue;
+      if(p[i][0]-lastx<54)continue;
       lastx=p[i][0];
-      var kk=pk2?1+((r()*2)|0):1;
+      var kk=pk2?1+((r()*3)|0):1;
       for(j=0;j<kk;j++)
-        scPineRec(p[i][0]+(r()-.5)*70,p[i][1]+4,th*(.48+r()*.46)*(o.tscale||1));
+        scPineRec(p[i][0]+(r()-.5)*56,p[i][1]+14,th*(.26+r()*.58)*(o.tscale||1));
     }
     var nt=o.slope||0;
     for(q=0;q<nt;q++){
@@ -336,8 +380,8 @@ function scSky(x){
     var cx2=r()*W,cy2=H*(.03+r()*.16),rx2=W*(.10+r()*.20),ry2=H*(.006+r()*.016);
     scBlob(x,'#fdefcd',cx2,cy2,rx2,ry2,.09+r()*.11);
   }
-  for(i=0;i<56;i++){ scCurl(x,W*(.05+r()*.95),H*(.02+r()*.32),W*(.005+r()*.015),r()<.5?1:-1,r(),.12); }
-  for(i=0;i<86;i++){ scCurl(x,W*(.70+r()*.30),H*(.04+r()*.30),W*(.006+r()*.022),r()<.5?1:-1,r(),.16); }
+  for(i=0;i<80;i++){ scCurl(x,W*(.05+r()*.95),H*(.02+r()*.32),W*(.003+r()*.009),r()<.5?1:-1,r(),.07); }
+  for(i=0;i<120;i++){ scCurl(x,W*(.70+r()*.30),H*(.04+r()*.30),W*(.004+r()*.013),r()<.5?1:-1,r(),.09); }
   for(i=0;i<22;i++){ scBlob(x,'#e8c483',W*(.74+r()*.24),H*(.06+r()*.28),W*(.02+r()*.05),H*(.010+r()*.026),.07+r()*.08); }
   scRibbon(x,W*.70,H*.62,W*.99,H*.42,H*.035,W*.0075,.28,3);
   scRibbon(x,W*.74,H*.70,W*.97,H*.55,H*.030,W*.0060,.24,7);
@@ -395,22 +439,27 @@ function scWater(x){
 function scRipple(x,seed,count){
   var r=mkRng(seed);
   for(var i=0;i<count;i++){
-    var yy=H*(.42+Math.pow(r(),1.15)*.58),xx=r()*W,len=60+r()*520;
-    var lt=r()<.66;
-    x.strokeStyle=lt?'rgba(255,250,228,'+(.11+r()*.24)+')':'rgba(108,98,66,'+(.06+r()*.14)+')';
-    x.lineWidth=1+r()*2.6;x.lineCap='round';
+    var yy=H*(.42+Math.pow(r(),1.12)*.58),xx=r()*W,ll=r()*r(),len=30+ll*820;
+    var lt=r()<.66,al=lt?(.05+r()*.20):(.04+r()*.10);
+    x.strokeStyle=lt?'rgba(255,251,232,'+al.toFixed(3)+')':'rgba(104,94,64,'+al.toFixed(3)+')';
+    x.lineWidth=.8+r()*1.5;x.lineCap='round';
     x.beginPath();x.moveTo(xx,yy);
-    x.quadraticCurveTo(xx+len*.5,yy+(r()-.5)*8,xx+len,yy+(r()-.5)*6);x.stroke();
+    x.quadraticCurveTo(xx+len*.5,yy+(r()-.5)*6,xx+len,yy+(r()-.5)*5);x.stroke();
   }
 }
 /* 倒影（把山脊关于水面线镜像） */
 function scReflect(x,p,col,a,seed){
   var r=mkRng(seed),base=p.base;
-  for(var i=0;i<240;i++){
+  for(var i=0;i<640;i++){
     var px=p.x0+r()*(p.x1-p.x0),h=(base-scTop(p,px));
     var d=r();
-    scBlobRot(x,col,px,base+h*d*.52,h*(.09+r()*.22),h*(.014+r()*.022),
-              a*(.50-r()*.30)*(1-d*.55),(r()-.5)*.08);
+    scBlobRot(x,col,px,base+h*d*.52,h*(.055+r()*.13),h*(.010+r()*.018),
+              a*(.55-r()*.36)*(1-d*.55),(r()-.5)*.05);
+  }
+  for(i=0;i<260;i++){
+    var px2=p.x0+r()*(p.x1-p.x0),hh2=(base-scTop(p,px2)),d2=r();
+    scBlobRot(x,'#f6ead0',px2,base+hh2*d2*.55,hh2*(.040+r()*.10),hh2*(.006+r()*.010),
+              a*.42*(.55-r()*.34)*(1-d2*.5),(r()-.5)*.04);
   }
 }
 
@@ -418,14 +467,22 @@ function scReflect(x,p,col,a,seed){
 function scMist(x,cy,h,a,seed,n,warm,xr){
   cy*=H;h*=H;
   var r=mkRng(seed),xa=xr?xr[0]*W:0,xb=xr?xr[1]*W:W;
-  for(var i=0;i<n;i++){
-    var cx=xa+r()*(xb-xa),ww=W*(.05+r()*.14),hh=h*(.45+r()*1.0);
-    scBlob(x,'#fae3b8',cx,cy+(r()-.5)*h*1.4,ww,hh,a*(.62+r()*.5));
+  for(var c=0;c<n;c++){
+    var ccx=xa+r()*(xb-xa),ccy=cy+(r()-.5)*h*1.2;
+    var cw=W*(.026+r()*.050),ch=h*(.42+r()*.82);
+    var np=5+((r()*7)|0),i;
+    for(i=0;i<np;i++){
+      var tt=(i/Math.max(1,np-1))-.5;
+      var px2=ccx+tt*cw*2.1+(r()-.5)*cw*.6,py2=ccy+(r()-.5)*ch*.9;
+      var rr=cw*(.32+r()*.62);
+      scBlob(x,'#fae6c2',px2,py2,rr,rr*(.26+r()*.34),a*(.34+r()*.58));
+      if(r()<.36)scBlob(x,'#fff4da',px2+(r()-.5)*rr,py2-rr*.16,rr*.52,rr*(.15+r()*.17),a*(.30+r()*.34));
+    }
   }
   if(warm){
     for(i=0;i<Math.round(n*.4);i++){
-      var cx2=xa+r()*(xb-xa),ww2=W*(.05+r()*.10),hh2=h*(.3+r()*.5);
-      scBlob(x,warm,cx2,cy+h*(.3+r()*.5),ww2,hh2,a*.35);
+      var cx2=xa+r()*(xb-xa),ww2=W*(.04+r()*.09),hh2=h*(.3+r()*.5);
+      scBlob(x,warm,cx2,cy+h*(.3+r()*.5),ww2,hh2,a*.32);
     }
   }
 }
@@ -752,7 +809,7 @@ function scPaintStatic(x){
 
   /* ---- 水面 ---- */
   scWater(x);
-  scRipple(x,2024,900);
+  scRipple(x,2024,2600);
 
   /* ---- 左主山 ---- */
   var LMAIN=scRidge({base:.60,seed:31,jag:.13,ctrl:[[0,.204],[.006,.186],[.019,.168],[.031,.172],[.044,.258],[.056,.181],[.069,.188],[.081,.190],[.094,.205],[.106,.280],[.119,.246],[.131,.208],[.144,.196],[.156,.183],[.169,.178],[.181,.191],[.194,.194],[.206,.230],[.219,.236],[.231,.256],[.244,.270],[.256,.405],[.269,.238],[.281,.243],[.294,.284],[.310,.300],[.330,.325],[.345,.345]],cliff:.35,sharp:1});
@@ -820,16 +877,17 @@ function scPaintStatic(x){
   scMount(x,{base:.704,seed:71,jag:.20,ctrl:[[.498,.646],[.512,.638],[.527,.630],[.542,.638],[.557,.632],[.572,.641],[.587,.635],[.600,.646]],
     cols:SC_MIDC,a:.92,stroke:24,wash:6,strata:2,dot:10,tree:.28,treeH:48,tscale:.66});
 
-  scRipple(x,7799,280);
+  scRipple(x,7799,900);
   scGrain(x);
   scVignette(x);
   x.save();x.globalCompositeOperation='multiply';x.fillStyle='rgb(253,243,228)';x.fillRect(0,0,W,H);x.restore();
+  x.save();x.globalCompositeOperation='screen';x.globalAlpha=.70;x.fillStyle='#503018';x.fillRect(0,0,W,H);x.restore();
 }
 
 /* ================= 实体清单（顺序即遮挡顺序）================= */
 function scMistEnt(id,cy,hh,a,seed,n,warm,xr){
-  var y0=Math.max(0,(cy-hh*2.7)*H),y1=Math.min(H,(cy+hh*2.7)*H);
-  var bx0=xr?xr[0]*W:0,bx1=xr?xr[1]*W:W;
+  var y0=Math.max(0,(cy-hh*4.4)*H),y1=Math.min(H,(cy+hh*4.4)*H);
+  var bx0=xr?Math.max(0,xr[0]*W-W*.11):0,bx1=xr?Math.min(W,xr[1]*W+W*.11):W;
   scEnt(id,'mist','云雾',[bx0,y0,bx1,y1],0.5,function(g){scMist(g,cy,hh,a,seed,n,warm,xr)});
 }
 function scBuildEnt(){
@@ -837,17 +895,28 @@ function scBuildEnt(){
   var sx=SUN.xp/100*W, sy=SUN.yp/100*H, sr=110;
   scEnt('sun','sun','红日',[sx-sr*3.2,sy-sr*2.5,sx+sr*3.2,sy+sr*2.5],1,function(g){scSunDisc(g)});
 
-  scMistEnt('mist-1',.375,.055,.60,101,26,0,[-.06,.74]);
+  scMistEnt('mist-1',.200,.030,.40,101,4,0,[0,.14]);
   var cr=[[.402,.228,54,0],[.437,.205,46,1],[.475,.232,50,0],[.508,.212,44,1]];
   for(var i=0;i<cr.length;i++){(function(i){
     var k=cr[i],cx=k[0]*W,cy=k[1]*H,s=k[2];
     scEnt('crane-'+(i+1),'crane','飞鹤',[cx-s*.75,cy-s*.85,cx+s*.75,cy+s*.35],1,function(g){scCrane(g,cx,cy,s,k[3])});
   })(i)}
-  scMistEnt('mist-2',.435,.05,.64,202,24,0,[.12,.80]);
-  scMistEnt('mist-3',.52,.048,.52,303,20);
-  scMistEnt('mist-4',.475,.045,.50,404,18,0,[.24,.92]);
-  scMistEnt('mist-5',.60,.038,.40,505,16);
-  scMistEnt('mist-6',.80,.032,.30,606,12);
+  scMistEnt('mist-2',.170,.030,.42,202,6,0,[.72,1]);
+  scMistEnt('mist-3',.300,.026,.34,303,3,0,[.17,.26]);
+  scMistEnt('mist-4',.350,.026,.30,404,5,0,[.36,.56]);
+  scMistEnt('mist-5',.340,.026,.32,505,4,0,[.80,.99]);
+  scMistEnt('mist-6',.600,.020,.40,606,2,0,[.20,.28]);
+  scMistEnt('mist-7',.580,.022,.34,707,3,0,[.78,.90]);
+  scMistEnt('mist-8',.680,.020,.30,808,5,0,[.42,.62]);
+  scMistEnt('mist-9',.680,.020,.30,909,2,0,[.20,.28]);
+  scMistEnt('mist-10',.780,.018,.26,1010,2,0,[.36,.44]);
+  scMistEnt('mist-11',.840,.022,.30,1111,4,0,[.78,.98]);
+  scMistEnt('mist-12',.760,.018,.30,1212,2,0,[0,.06]);
+  scMistEnt('mist-13',.840,.020,.30,1313,2,0,[0,.07]);
+  scMistEnt('mist-14',.460,.020,.28,1414,2,0,[0,.10]);
+  scMistEnt('mist-15',.520,.018,.28,1515,2,0,[.05,.13]);
+  scMistEnt('mist-16',.520,.018,.28,1616,2,0,[.15,.23]);
+  scMistEnt('mist-17',.450,.018,.26,1717,2,0,[.80,.93]);
 
   var fl=[[.232,.43,.525,.016,71],[.845,.655,.795,.026,72]];
   for(i=0;i<fl.length;i++){(function(i){
@@ -860,12 +929,12 @@ function scBuildEnt(){
   var ps=W*.021;
   scEnt('pavilion','pavilion','山亭',[.237*W-ps*1.15,.402*H-ps*1.85,.237*W+ps*1.15,.402*H+ps*.15],1,function(g){scPavilion(g,.237*W,.402*H,ps)});
 
-  var pl=[[.115,.715,.036,81,.15],[.238,.675,.028,83,-.2],[.712,.675,.030,85,.2]];
+  var pl=[[.115,.715,.022,81,.15],[.238,.675,.018,83,-.2],[.712,.675,.019,85,.2],[.058,.500,.014,87,.1],[.145,.465,.015,89,-.15],[.300,.700,.013,91,.2],[.352,.735,.014,93,-.1],[.470,.635,.013,95,.15],[.560,.700,.013,97,-.2],[.690,.760,.015,99,.1],[.828,.720,.014,101,-.1],[.905,.560,.013,103,.2]];
   for(i=0;i<pl.length;i++){(function(i){
     var k=pl[i],bx=k[0]*W,by=k[1]*H,sc=W*k[2];
     scEnt('plum-'+(i+1),'plum','红梅',[bx-sc*2.6,by-sc*3.4,bx+sc*2.6,by+sc*.2],1,function(g){scPlum(g,bx,by,sc,k[3],k[4])});
   })(i)}
-  var rt=W*.032;
+  var rt=W*.020;
   scEnt('redtree','redtree','红叶',[.755*W-rt*.95,.715*H-rt*1.25,.755*W+rt*.95,.715*H+rt*.2],1,function(g){scRedTree(g,.755*W,.715*H,rt,91)});
 
   var bs=W*.0155;
