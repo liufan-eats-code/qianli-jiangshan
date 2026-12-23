@@ -1,102 +1,80 @@
 #!/usr/bin/env python3
-"""从 site/bg.webp 生成「色场底染」数据：调色板索引编码（每像素 1 字节索引 + 128 色面板），
-分辨率 2048×731（R8: 256 色；R7 原 1024×366）。
+"""从 site/bg.webp 生成「色场底染」数据 → 写入 tools/scene/scene.src.js 的 SC_FIELD_* 常量。
 
-写出 SC_FIELD_W / SC_FIELD_H / SC_FIELD_PAL（128 个 #rrggbb 拼成一串）
-     SC_FIELD_B64（640*229 个索引字节，base64）。
-用法：python3 tools/scene/paintloop/gen_colorfield.py [colors]
+R9 版流程：
+  1. 全分辨率 4096×1462 RGB → 轻高斯预模糊（压掉 256 色量化在 1:1 下的台阶噪声，把高频比拉回 1.0 附近）
+  2. median-cut 初值（中段 y .25–.75 加权，最弱带多分色）→ k-means 细化调色板
+  3. 逐像素最近色 → 1 字节索引平面
+  4. 压缩：BWT → MTF → raw deflate(Huffman-only)；浏览器里用 scInflate + 逆 MTF + 逆 BWT 还原
+
+用法：python3 tools/scene/paintloop/gen_colorfield.py [--colors 256] [--preblur .7] [--mw 3] [--sat 1.0]
 """
-import base64, pathlib, re, sys, zlib
+import argparse, base64, pathlib, re, sys, time, zlib
+
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
+from scipy.spatial import cKDTree
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fieldcodec as fc
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "tools/scene/scene.src.js"
-W, H = 1024, 366
-if len(sys.argv) > 3:
-    W, H = int(sys.argv[2]), int(sys.argv[3])
-NC = int(sys.argv[1]) if len(sys.argv) > 1 else 256
 
-src = Image.open(ROOT / "site/bg.webp").convert("RGB")
-im = src.resize((W, H), Image.LANCZOS)
-PB = float(sys.argv[7]) if len(sys.argv) > 7 else 0.0
-if PB > 0:
-    # 预模糊：256 色量化会在 1:1 分辨率下把边缘切成台阶（高频比飙到 1.3），先轻糊一点压回去
-    im = im.filter(ImageFilter.GaussianBlur(PB))
-if len(sys.argv) > 5:
-    # 提饱和：抵消 256 色调色板把朱砂红/石青压灰。按彩度加权，只动高彩度像素（不动纸/雾/天空底色）
-    _s = float(sys.argv[5])
-    if _s != 1.0:
-        A = np.asarray(im, dtype=np.float32)
-        E = np.asarray(ImageEnhance.Color(im).enhance(_s), dtype=np.float32)
-        _mx = A.max(2); _mn = A.min(2)
-        _w = np.clip(((_mx - _mn) / np.maximum(_mx, 1) - 0.18) / 0.18, 0, 1)[:, :, None]
-        im = Image.fromarray(np.clip(A * (1 - _w) + E * _w, 0, 255).astype(np.uint8))
-MW = int(sys.argv[9]) if len(sys.argv) > 9 else 0
-if NC > 1:
-    meth = Image.FASTOCTREE if (len(sys.argv) > 4 and sys.argv[4] == "octree") else Image.MEDIANCUT
-    qsrc = im
-    if MW > 0:
-        # 中段（y .25–.75）是 SSIM 最弱的带：把这几行多喂几遍给 median cut，多分到的调色板颜色
-        A9 = np.asarray(im)
-        band = A9[int(H * .25):int(H * .75)]
-        qsrc = Image.fromarray(np.concatenate([A9] + [band] * MW, 0))
-    q = qsrc.quantize(colors=NC, method=meth)
-    pal = q.getpalette()[: NC * 3]
-    if MW > 0:
-        # qsrc 是拼过的（行数变多），把原图逐像素重新映射回调色板
-        from scipy.spatial import cKDTree
-        _, ix = cKDTree(np.array(pal, dtype=np.float32).reshape(-1, 3)).query(
-            np.asarray(im).reshape(-1, 3).astype(np.float32), workers=-1)
-        idx = ix.astype(np.uint8).tobytes()
-        q = Image.frombytes("P", (W, H), idx)
-        q.putpalette(pal)
-    else:
-        idx = q.tobytes()
-    # 有序抖动（Bayer 4×4）：把调色板台阶打散成细颗粒，破「色阶」
-    AMP = float(sys.argv[6]) if len(sys.argv) > 6 else 0.0
-    if AMP > 0:
-        from scipy.spatial import cKDTree
-        pal_a = np.array(pal, dtype=np.float32).reshape(-1, 3)
-        bayer = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) / 16 - 0.5
-        tile = np.tile(bayer, (H // 4 + 1, W // 4 + 1))[:H, :W, None]
-        A = np.asarray(im, dtype=np.float32) + AMP * tile
-        _, ix = cKDTree(pal_a).query(A.reshape(-1, 3), workers=-1)
-        idx = ix.astype(np.uint8).tobytes()
-        q = Image.frombytes("P", (W, H), idx)
-        q.putpalette(pal)
-    # 双边滤波去量化台阶：色阶噪声是高频超标的主因，双边只抹平台、不糊边
-    BIL = float(sys.argv[8]) if len(sys.argv) > 8 else 0.0
-    if BIL > 0:
-        import cv2
-        from scipy.spatial import cKDTree
-        b = cv2.bilateralFilter(np.asarray(q.convert("RGB")), 5, BIL, BIL / 3.6)
-        pal_a = np.array(pal, dtype=np.float32).reshape(-1, 3)
-        _, ix = cKDTree(pal_a).query(b.reshape(-1, 3).astype(np.float32), workers=-1)
-        idx = ix.astype(np.uint8).tobytes()
-        q = Image.frombytes("P", (W, H), idx)
-        q.putpalette(pal)
-    palhex = "".join("%02x%02x%02x" % tuple(pal[i : i + 3]) for i in range(0, NC * 3, 3))
-    # 预览（用于 SSIM 自查）
-    prev = Image.frombytes("P", (W, H), idx)
-    prev.putpalette(pal)
-    prev.convert("RGB").save("/tmp/paintloop/field_prev.png")
-else:
-    palhex = ""
-    idx = im.tobytes()
+ap = argparse.ArgumentParser()
+ap.add_argument("--colors", type=int, default=256)
+ap.add_argument("--preblur", type=float, default=0.7)
+ap.add_argument("--mw", type=int, default=3, help="中段加权遍数")
+ap.add_argument("--sat", type=float, default=1.0)
+ap.add_argument("--iters", type=int, default=12)
+ap.add_argument("--sample", type=int, default=600000)
+ap.add_argument("--no-kmeans", action="store_true")
+ap.add_argument("--blocks", type=int, default=4, help="分块 BWT 的块数（解码缓存友好）")
+a = ap.parse_args()
+NC, PB, MW, SAT, NB = a.colors, a.preblur, a.mw, a.sat, a.blocks
 
-raw = zlib.compressobj(9, zlib.DEFLATED, -15)
-idxz = raw.compress(idx) + raw.flush()          # raw deflate（浏览器用内置 scInflate 同步解）
-b64 = base64.b64encode(idxz).decode()
+o = Image.open(ROOT / "site/bg.webp").convert("RGB")
+im = o.filter(ImageFilter.GaussianBlur(PB)) if PB > 0 else o
+if SAT != 1.0:
+    A = np.asarray(im, dtype=np.float32)
+    E = np.asarray(ImageEnhance.Color(im).enhance(SAT), dtype=np.float32)
+    mx, mn = A.max(2), A.min(2)
+    w = np.clip(((mx - mn) / np.maximum(mx, 1) - 0.18) / 0.18, 0, 1)[:, :, None]
+    im = Image.fromarray(np.clip(A * (1 - w) + E * w, 0, 255).astype(np.uint8))
+
+A8 = np.asarray(im)
+H, W, _ = A8.shape
+t0 = time.time()
+qsrc = Image.fromarray(np.concatenate([A8] + [A8[int(H * .25):int(H * .75)]] * MW, 0)) if MW else im
+q = qsrc.quantize(colors=NC, method=Image.MEDIANCUT)
+pal = np.array(q.getpalette()[: NC * 3], dtype=np.float32).reshape(-1, 3)
+
+X = A8.reshape(-1, 3).astype(np.float32)
+if not a.no_kmeans:
+    rng = np.random.default_rng(0)
+    S = X[rng.choice(len(X), min(a.sample, len(X)), replace=False)]
+    for _ in range(a.iters):
+        _, asg = cKDTree(pal).query(S, workers=-1)
+        for k in range(NC):
+            m = asg == k
+            if m.any():
+                pal[k] = S[m].mean(0)
+_, ix = cKDTree(pal).query(X, workers=-1)
+idx = ix.astype(np.uint8).reshape(H, W)
+pal_u8 = np.clip(np.round(pal), 0, 255).astype(np.uint8)
+print("quantize %.0fs  colors=%d preblur=%.2f" % (time.time() - t0, NC, PB), flush=True)
+
+t0 = time.time()
+z = fc.encode_blocks(idx, NB)
+b64 = base64.b64encode(z).decode()
+print("bwt+mtf+deflate %.0fs  payload=%d  base64=%d  blocks=%d" % (time.time() - t0, len(z), len(b64), NB), flush=True)
+
+palhex = "".join("%02x%02x%02x" % tuple(pal_u8[i]) for i in range(NC))
+line = ('var SC_FIELD_W=%d, SC_FIELD_H=%d, SC_FIELD_Z=1, SC_FIELD_NB=%d, SC_FIELD_PAL="%s", SC_FIELD_B64="%s";'
+        % (W, H, NB, palhex, b64))
 s = SRC.read_text()
-line = 'var SC_FIELD_W=%d, SC_FIELD_H=%d, SC_FIELD_Z=1, SC_FIELD_PAL="%s", SC_FIELD_B64="%s";' % (W, H, palhex, b64)
-if re.search(r'var SC_FIELD_W=\d+, SC_FIELD_H=\d+, (SC_FIELD_Z=\d+, )?SC_FIELD_PAL="', s):
-    s = re.sub(r'var SC_FIELD_W=\d+, SC_FIELD_H=\d+, (SC_FIELD_Z=\d+, )?SC_FIELD_PAL="[^"]*", SC_FIELD_B64="[^"]*";', line, s, count=1)
-else:
-    anchor = "var SC_RGB={},SC_BLOB={},SC_NOISE=null;"
-    assert anchor in s
-    s = s.replace(anchor,
-                  "/* ===== 色场底染：原图 640×229 调色板索引（128 色），由 tools/scene/paintloop/gen_colorfield.py 生成 ===== */\n"
-                  + line + "\n" + anchor, 1)
+pat = r'var SC_FIELD_W=\d+, SC_FIELD_H=\d+, SC_FIELD_Z=\d+, (SC_FIELD_NB=\d+, )?(SC_FIELD_P=\d+, )?SC_FIELD_PAL="[^"]*", SC_FIELD_B64="[^"]*";'
+assert re.search(pat, s), "SC_FIELD_* 常量行没找到"
+s = re.sub(pat, lambda _m: line, s, count=1)
 SRC.write_text(s)
-print("embedded idx b64=%d chars, pal=%d colors, raw=%d, deflate=%d (%.0f%%)" % (len(b64), NC, W * H, len(idxz), 100*len(idxz)/len(idx)))
+print("wrote %s  (%.2f MB source)" % (SRC.name, len(s) / 1e6))
