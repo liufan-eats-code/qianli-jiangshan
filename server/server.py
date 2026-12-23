@@ -582,6 +582,13 @@ class Handler(BaseHTTPRequestHandler):
         if not fp.is_file():
             return self.send_json({"error": "not found"}, 404)
         data = fp.read_bytes()
+        if fp.name == "index.html":
+            # 给 scene-bg.js 加版本戳，避免手机浏览器按 24h 缓存拿到旧底图
+            sb = SITE / "scene-bg.js"
+            if sb.is_file():
+                v = "%d_%d" % (sb.stat().st_mtime_ns, sb.stat().st_size)
+                data = data.replace(b'<script src="scene-bg.js"></script>',
+                                    ('<script src="scene-bg.js?v=%s"></script>' % v).encode())
         ctype = {".html": "text/html; charset=utf-8", ".webp": "image/webp",
                  ".png": "image/png",
                  ".js": "text/javascript", ".css": "text/css"}.get(fp.suffix, "application/octet-stream")
