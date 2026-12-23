@@ -28,6 +28,7 @@
 - `docs/REPORT-p5-replica.md` — P5 复刻保真实测报告：量化/vtracer 扫描数据、为什么 SSIM 上不去、给用户的三条路（A 保真放宽体积 / B 按预算 0.67 档 / C 程序化重绘）
 - `docs/assets/bg-zone-overlay.png` — 底图禁区/固定物/落点叠加核对图（2048×901）
 - `docs/assets/p5-replica-compare.jpg` — P5 六行对比图（原图 / faithful / balanced / compact / minimal / 64 色量化位图上限）
+- `docs/assets/p6-scene-compare.jpg` — P6 首版对比图；`docs/assets/p6a2-portrait-compare.jpg`（竖屏 原图 | 代码）、`p6a2-portrait.jpg`、`p6a2-landscape.jpg` — P6a 第二轮截图（2026-12-23，commit `4d3a591`）
 - `docs/DESIGN-per-owner-scroll.md` — 每人一卷第一阶段设计：数据模型、路由、MVP 分级
 - `docs/HANDOFF_PROMPT.md` — v5 交接文档（生图 API key 已脱敏，勿把任何密钥写进仓库或前端）
 - `docs/README-v5.md` — v5 原 README
