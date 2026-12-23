@@ -26,7 +26,16 @@ var SUN={xp:62.1,yp:28.0,r:84};
 """
 
 FOOT = """
-window.QL_SCENE = { W: W, H: H, render: function(ctx, vw, vh){ scScene(ctx, vw, vh); } };
+window.QL_SCENE = {
+  W: W, H: H,
+  /* 静态层：天空 / 山体 / 江面 / 纸纹，整幅一次画进离屏缓存 */
+  drawStatic: function(ctx){ scPaintStatic(ctx); },
+  /* 实体层：红日 / 云雾 / 飞鹤 / 瀑布 / 桥亭 / 梅 / 渔舟 / 松，逐帧按 id 独立绘制 */
+  drawEntities: function(ctx, t){ scPaintEnt(ctx, t || 0); },
+  /* 一次性整幅渲染（预览、截图用） */
+  render: function(ctx, vw, vh){ scScene(ctx, vw, vh); },
+  entities: function(){ scBuildEnt(); return SC_ENT; }
+};
 })();
 """
 

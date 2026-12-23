@@ -569,7 +569,7 @@ function inForbidden(lx,ly){ // 原图段局部坐标 → 是否落在禁区内
 const stage=$('#stage'), sctx=stage.getContext('2d');
 let view={w:0,h:0,dpr:1};
 const cam={x:0,y:0,scale:1};
-let bgImg=new Image(), bgReady=false;
+let bgImg=new Image(), bgReady=false, bgCode=false, codeBgW=0;
 let fogTex=null;
 let reduceMotion=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -1482,13 +1482,19 @@ function drawSegment(ctx, sg, now, opts){
   /* 底图必须在 translate 之前画进段内坐标：原图段在原点，续纸段在此处待 translate(ox) 后再贴 */
   if(sg===0){
     if(bgReady){
+      /* 底图可能是 4096×1462 的原图，也可能是按视口生成的小尺寸代码底图：
+         源矩形必须按图像自身像素折算，否则会按「更大」的坐标系裁错（竖屏只剩顶部一条） */
+      const iw=bgImg.naturalWidth||bgImg.width||W, ih=bgImg.naturalHeight||bgImg.height||H;
+      const kx=iw/W, ky=ih/H;
       const c=opts&&opts.cam;
       if(c){ /* 只绘可见裁剪区，不逐帧重绘整幅 4096 底图 */
         const vx=clamp(c.x,0,W), vw2=clamp(view.w/c.scale,0,W-vx);
-        ctx.drawImage(bgImg,vx,0,vw2,H,vx,0,vw2,H);
-      }else ctx.drawImage(bgImg,0,0,W,H);
+        ctx.drawImage(bgImg,vx*kx,0,vw2*kx,H*ky,vx,0,vw2,H);
+      }else ctx.drawImage(bgImg,0,0,iw,ih,0,0,W,H);
     }
     else{ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H)}
+    /* 代码场景：静态层是缓存图，意象实体逐帧单独绘制（云/鹤/舟/瀑/梅/松/亭/桥/日） */
+    if(bgCode&&window.QL_SCENE)QL_SCENE.drawEntities(ctx,now);
   }
   ctx.save();
   ctx.translate(ox,0);
@@ -2586,20 +2592,32 @@ function render(now){
   requestAnimationFrame(render);
 }
 /* ---------- 代码底图（默认底图；渲染失败自动回退 bg.webp）---------- */
+function codeBgWant(){return clamp(Math.round(W*view.dpr*(cam.scale||fitScale())),1024,4096)}
 function buildCodeBg(){
   try{
     const t0=performance.now();
-    const bw=clamp(Math.round(view.w*view.dpr*1.15),1024,2731);   /* 预渲染分辨率：够用且省时 */
-    const bh=Math.round(bw*H/W);
+    /* 只烘静态层（天空/山体/江面/纸纹）；意象实体由 QL_SCENE.drawEntities 逐帧画。
+       分辨率按设备像素：屏幕每世界像素要 view.dpr*cam.scale 个像素，否则竖屏会发虚 */
+    const bw=codeBgWant(), bh=Math.round(bw*H/W);
     const cv=document.createElement('canvas'); cv.width=bw; cv.height=bh;
-    QL_SCENE.render(cv.getContext('2d'),bw,bh);
-    bgImg=cv; bgReady=true; buildFog();
+    const c2=cv.getContext('2d');
+    c2.setTransform(bw/W,0,0,bh/H,0,0);
+    QL_SCENE.drawStatic(c2);
+    c2.setTransform(1,0,0,1,0,0);
+    bgImg=cv; bgReady=true; bgCode=true; codeBgW=bw; buildFog();
     document.documentElement.setAttribute('data-bg','code');
+    document.documentElement.setAttribute('data-bg-w',String(bw));
     window.__qlBgMs=Math.round(performance.now()-t0);
   }catch(e){
     console.warn('[codeBg]',e); toast('代码底图渲染失败，已回退原图');
+    bgCode=false;
     bgImg=new Image(); bgImg.onload=()=>{bgReady=true;buildFog()}; bgImg.src='bg.webp';
   }
+}
+function maybeRebuildCodeBg(){
+  if(!bgCode||!window.QL_SCENE)return;
+  const need=codeBgWant();
+  if(Math.abs(need-codeBgW)/Math.max(1,codeBgW)>0.22)buildCodeBg();
 }
 async function init(){
   if(started)return; started=true;
@@ -2620,8 +2638,8 @@ async function init(){
     if(bgImg.complete&&bgImg.naturalWidth){bgReady=true;buildFog()}
   }
   clearSealPad();
-  window.addEventListener('resize',()=>{resizeStage(false)});
-  window.addEventListener('orientationchange',()=>{setTimeout(()=>resizeStage(false),260)});
+  window.addEventListener('resize',()=>{resizeStage(false);setTimeout(maybeRebuildCodeBg,120)});
+  window.addEventListener('orientationchange',()=>{setTimeout(()=>{resizeStage(false);maybeRebuildCodeBg()},260)});
   setTimeout(()=>{ if(!hintShown){hintShown=true;toast('左右游卷 · 点山水间的舟、树、亭、碑，读其题跋')} },1000);
   lastT=performance.now();
   requestAnimationFrame(render);
