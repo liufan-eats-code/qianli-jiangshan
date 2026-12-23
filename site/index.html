@@ -191,8 +191,8 @@ const FIXED=ZONE.FIXED, LAND=ZONE.LAND, WATER=ZONE.WATER, SKY_Y=ZONE.SKY_Y;
 const SCALE_MIN=0.6, SCALE_MAX=1.6, FORBID_TOL=0.6;
 const REASON_TEXT={bounds:'意象超出卷面边缘',sky:'天空是留白 · 不宜摆放',forbidden:'此处是不可改动的画面 · 换个位置',
   fixed:'此处已有原图之物 · 换个位置',region:'舟须在水，树亭碑梅石须在岸',overlap:'与旁边的意象太挤了 · 留些空白'};
-/* 底图模式：默认原图 bg.webp；?bg=code 用代码重绘底图预览（P6） */
-const BG_MODE=(function(){try{const m=/[?&]bg=([a-z0-9]+)/i.exec(location.search);return (m?m[1]:'img').toLowerCase()}catch(e){return 'img'}})();
+/* 底图模式：默认用代码重绘（scene-bg.js，P6/P9）；?bg=img 临时回退原图 bg.webp 排查用 */
+const BG_MODE=(function(){try{const m=/[?&]bg=([a-z0-9]+)/i.exec(location.search);return (m?m[1]:'code').toLowerCase()}catch(e){return 'code'}})();
 const SUN={xp:62.1,yp:28.0,r:84};
 SUN.x=SUN.xp/100*W; SUN.y=SUN.yp/100*H;
 const RAM={xp:76.6,yp:30.0};
@@ -2585,7 +2585,7 @@ function render(now){
   }
   requestAnimationFrame(render);
 }
-/* ---------- 代码底图（?bg=code，P6 预览）---------- */
+/* ---------- 代码底图（默认底图；渲染失败自动回退 bg.webp）---------- */
 function buildCodeBg(){
   try{
     const t0=performance.now();
