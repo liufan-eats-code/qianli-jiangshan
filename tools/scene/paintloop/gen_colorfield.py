@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """从 site/bg.webp 生成「色场底染」数据：调色板索引编码（每像素 1 字节索引 + 128 色面板），
-分辨率 640×229（原来是 256×92 RGB 直存），体积相近但清晰度大幅提升。
+分辨率 1024×366（R7 原 640×229）。
 
 写出 SC_FIELD_W / SC_FIELD_H / SC_FIELD_PAL（128 个 #rrggbb 拼成一串）
      SC_FIELD_B64（640*229 个索引字节，base64）。
@@ -11,7 +11,9 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "tools/scene/scene.src.js"
-W, H = 640, 229
+W, H = 1024, 366
+if len(sys.argv) > 3:
+    W, H = int(sys.argv[2]), int(sys.argv[3])
 NC = int(sys.argv[1]) if len(sys.argv) > 1 else 128
 
 src = Image.open(ROOT / "site/bg.webp").convert("RGB")
