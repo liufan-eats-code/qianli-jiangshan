@@ -31,7 +31,9 @@ window.QL_SCENE = {
   /* 静态层：天空 / 山体 / 江面 / 纸纹，整幅一次画进离屏缓存 */
   drawStatic: function(ctx){ scPaintStatic(ctx); },
   /* 实体层：红日 / 云雾 / 飞鹤 / 瀑布 / 桥亭 / 梅 / 渔舟 / 松，逐帧按 id 独立绘制 */
-  drawEntities: function(ctx, t){ scPaintEnt(ctx, t || 0); },
+  drawEntities: function(ctx, t, o){ scSetAnim(o || {}); scPaintEnt(ctx, t || 0); },
+  /* 动态参数：seed=卷号种子 / env=呼吸包络(零点潮汐 0..1) / reduce=减动效 / fix=固定时间(测试) */
+  setAnim: function(o){ scSetAnim(o || {}); },
   /* 一次性整幅渲染（预览、截图用） */
   render: function(ctx, vw, vh){ scScene(ctx, vw, vh); },
   entities: function(){ scBuildEnt(); return SC_ENT; }

@@ -269,8 +269,8 @@ function scEll(x,cx,cy,rx,ry,fill){
 var SC_ENT=[], SC_SPR={}, SC_PINES=[], SC_BUILT=false, SC_ENT_PATCH=1;
 var SC_REDS=[[438, 956, 76], [700, 864, 80], [992, 1080, 44], [1158, 1028, 40], [1310, 1164, 40], [2966, 1008, 40]];
 var SC_TREES=[[102, 780, 28], [160, 788, 36], [174, 1128, 96], [236, 920, 24], [296, 1176, 68], [314, 904, 28], [320, 1076, 56], [452, 1052, 76], [476, 608, 120], [566, 1108, 92], [638, 944, 28], [660, 476, 144], [710, 964, 40], [724, 1076, 24], [732, 1192, 24], [760, 1300, 24], [762, 1240, 24], [812, 1144, 60], [846, 1036, 40], [860, 772, 100], [862, 592, 24], [882, 1200, 60], [896, 1316, 68], [954, 1168, 52], [956, 596, 56], [1058, 784, 124], [1092, 1216, 104], [1228, 792, 88], [1346, 1284, 140], [1350, 808, 24], [1410, 932, 72], [1532, 1348, 36], [1748, 1316, 28], [2260, 1272, 36], [2330, 1216, 32], [2432, 1248, 28], [2502, 1136, 32], [2576, 1176, 44], [2678, 1240, 88], [2842, 1164, 28], [2936, 1164, 72], [3018, 616, 48], [3036, 1100, 80], [3128, 576, 88], [3140, 888, 84], [3160, 1056, 28], [3264, 1140, 80], [3284, 600, 52], [3382, 972, 28], [3410, 1080, 28], [3524, 1092, 44], [3720, 1084, 104], [3866, 1132, 68]];
-function scEnt(id,kind,label,box,res,paint){
-  SC_ENT.push({id:id,kind:kind,label:label,box:box,res:res||1,paint:paint,patch:!!SC_ENT_PATCH,obox:box.slice()});
+function scEnt(id,kind,label,box,res,paint,anim){
+  SC_ENT.push({id:id,kind:kind,label:label,box:box,res:res||1,paint:paint,patch:!!SC_ENT_PATCH,obox:box.slice(),anim:anim||null});
 }
 function scEntSprite(e){
   if(SC_SPR[e.id])return SC_SPR[e.id];
@@ -1347,7 +1347,7 @@ var SC_CACHE;
 function scPaintStatic(x){
   if(SC_CACHE===undefined){
     SC_CACHE=scNewC(W,H);
-    if(SC_CACHE)scPaintStaticRaw(SC_CACHE.getContext('2d'));
+    if(SC_CACHE){scPaintStaticRaw(SC_CACHE.getContext('2d'));scAnimPrep(SC_CACHE)}
   }
   if(SC_CACHE){x.drawImage(SC_CACHE,0,0);return}
   scPaintStaticRaw(x);
@@ -1393,7 +1393,7 @@ function scBuildEnt(){
   var cr=[[.4441,.3276,54,0],[.4604,.2763,48,1],[.4934,.3092,62,0],[.5317,.2736,52,1]];
   for(var i=0;i<cr.length;i++){(function(i){
     var k=cr[i],cx=k[0]*W,cy=k[1]*H,s=k[2];
-    scEnt('crane-'+(i+1),'crane','飞鹤',[cx-s*.75,cy-s*.85,cx+s*.75,cy+s*.35],1,function(g){scCrane(g,cx,cy,s,k[3])});
+    scEnt('crane-'+(i+1),'crane','飞鹤',[cx-s*.75,cy-s*.85,cx+s*.75,cy+s*.35],1,function(g){scCrane(g,cx,cy,s,k[3])},{k:'crane',i:i});
   })(i)}
   scMistEnt('mist-2',.170,.030,.36,202,6,0,[.72,1]);
   scMistEnt('mist-3',.300,.026,.24,303,3,0,[.17,.26]);
@@ -1415,7 +1415,7 @@ function scBuildEnt(){
   var fl=[[.232,.43,.525,.016,71],[.845,.655,.795,.026,72]];
   for(i=0;i<fl.length;i++){(function(i){
     var k=fl[i],cx=k[0]*W,yt=k[1]*H,yb=k[2]*H,wd=W*k[3];
-    scEnt('fall-'+(i+1),'fall','瀑布',[cx-wd*2.6,yt,cx+wd*2.6,Math.min(H,yb+wd*1.3)],1,function(g){scFall(g,cx,yt,yb,wd,k[4])});
+    scEnt('fall-'+(i+1),'fall','瀑布',[cx-wd*2.6,yt,cx+wd*2.6,Math.min(H,yb+wd*1.3)],1,function(g){scFall(g,cx,yt,yb,wd,k[4])},{k:'fall',cx:cx,yt:yt,yb:yb,wd:wd});
   })(i)}
 
   var bw=W*.0171;
@@ -1426,30 +1426,416 @@ function scBuildEnt(){
   var pl=SC_REDS;
   for(i=0;i<pl.length;i++){(function(i){
     var k=pl[i],bx=k[0],by=k[1],sc=k[2]*1.15;
-    scEnt('red-'+(i+1),'redtree','红叶',[bx-sc*1.5,by-sc*1.6,bx+sc*1.5,by+sc*.2],1,function(g){scRedTree(g,bx,by,sc,k[3])});
+    scEnt('red-'+(i+1),'redtree','红叶',[bx-sc*1.5,by-sc*1.6,bx+sc*1.5,by+sc*.2],1,function(g){scRedTree(g,bx,by,sc,k[3])},scSwayP(8800+i*17,bx,by));
   })(i)}
 
   var ds=W*.0110;
-  scEnt('deer','deer','白鹿',[.7657*W-ds*1.6,.320*H-ds*1.5,.7657*W+ds*1.6,.320*H+ds*.3],1,function(g){scDeer(g,.7657*W,.320*H,ds,61)});
+  scEnt('deer','deer','白鹿',[.7657*W-ds*1.6,.320*H-ds*1.5,.7657*W+ds*1.6,.320*H+ds*.3],1,function(g){scDeer(g,.7657*W,.320*H,ds,61)},
+    {k:'deer',px:.7657*W+ds*.32,py:.320*H,amp:.125});
 
   var bs=W*.0148;
-  scEnt('boat','boat','渔舟',[.4585*W-bs*1.6,.6963*H-bs*.8,.4585*W+bs*1.6,.6963*H+bs*1.3],1,function(g){scBoat(g,.4585*W,.6963*H,bs)});
+  var bh0=(SC_ANIM.seed^91)>>>0;
+  scEnt('boat','boat','渔舟',[.4585*W-bs*1.6,.6963*H-bs*.8,.4585*W+bs*1.6,.6963*H+bs*1.3],1,function(g){scBoat(g,.4585*W,.6963*H,bs)},
+    {k:'boat',cx:.4585*W,cy:.6963*H,s:bs,
+     tot:96+44*hash1(11,bh0),ph:hash1(12,bh0),
+     x0:0,y0:0,x1:.085*W*1.0,y1:-.030*H});
 
   for(i=0;i<SC_TREES.length;i++){(function(i){
     var k=SC_TREES[i],x=k[0],y=k[1],h=k[2];
-    scEnt('pine-'+(i+1),'pine','松',[x-h*.95,y-h*1.10,x+h*.95,y+8],1,function(g){scPine(g,x,y,h,mkRng(7001+i*977))});
+    scEnt('pine-'+(i+1),'pine','松',[x-h*.95,y-h*1.10,x+h*.95,y+8],1,function(g){scPine(g,x,y,h,mkRng(7001+i*977))},scSwayP(7000+i*31,x,y));
   })(i)}
 }
 
-function scPaintEnt(x){
+/* ================= P6b 动态层：绝对时间 + scrollId 种子驱动，逐帧活绘制 =================
+   静态层（scPaintStatic）烘一次当底图；动态实体（松/梅/舟/鹤/鹿/瀑）从底图原位置裁成贴片，
+   底图上这些实体的核心区用「1/8 缩小的模糊色」擦掉，之后每帧按绝对时间重画贴片。
+   贴片=底图原像素（外圈羽化），静止帧与 P6a 逐像素一致；动起来才有位移。
+   时钟取 Date.now() 绝对秒（多设备同卷一致）；reduced-motion 振幅=0；
+   零点潮汐期 env→0 暂停、随后 1s 缓入（index.html 传入 env）。 */
+var SC_ANIM={seed:1,env:1,reduce:0,fix:null};
+function scHashStr(s){var h=2166136261;s=String(s==null?'':s);for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function scSetAnim(o){o=o||{};
+  if(o.seed!==undefined){var v=scHashStr(o.seed);SC_ANIM.seed=v||1}
+  if(o.env!==undefined){var e=+o.env;SC_ANIM.env=isNaN(e)?1:e}
+  if(o.reduce!==undefined)SC_ANIM.reduce=o.reduce?1:0;
+  if(o.fix!==undefined)SC_ANIM.fix=o.fix;
+}
+function scClock(){return SC_ANIM.fix!=null?SC_ANIM.fix:Date.now()/1000}
+function scAmp(){return SC_ANIM.reduce?0:Math.max(0,Math.min(1,SC_ANIM.env))}
+function scRh(i){return hash1(i|0,(SC_ANIM.seed^2654435761)>>>0)}
+
+/* ---- 贴片：从静态缓存裁出 + 外圈羽化（与底图同像素，静止时不可见） ---- */
+function scCropSpr(cache,bx){
+  var pad=9;
+  var x0=Math.max(0,Math.floor(bx[0]-pad)),y0=Math.max(0,Math.floor(bx[1]-pad));
+  var x1=Math.min(W,Math.ceil(bx[2]+pad)),y1=Math.min(H,Math.ceil(bx[3]+pad));
+  var w=x1-x0,h=y1-y0;if(!(w>2&&h>2))return null;
+  var c=scNewC(w,h);if(!c)return null;
+  var g=c.getContext('2d');
+  g.drawImage(cache,x0,y0,w,h,0,0,w,h);
+  var f=Math.max(3,Math.round(Math.min(w,h)*.10)),fv=f/h,fh=f/w,gv,gx;
+  g.globalCompositeOperation='destination-in';
+  gv=g.createLinearGradient(0,0,0,h);
+  gv.addColorStop(0,'rgba(0,0,0,0)');gv.addColorStop(fv,'rgba(0,0,0,1)');
+  gv.addColorStop(1-fv,'rgba(0,0,0,1)');gv.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=gv;g.fillRect(0,0,w,h);
+  gx=g.createLinearGradient(0,0,w,0);
+  gx.addColorStop(0,'rgba(0,0,0,0)');gx.addColorStop(fh,'rgba(0,0,0,1)');
+  gx.addColorStop(1-fh,'rgba(0,0,0,1)');gx.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=gx;g.fillRect(0,0,w,h);
+  g.globalCompositeOperation='source-over';
+  return {c:c,x:x0,y:y0,w:w,h:h};
+}
+var SC_PREP=0, SC_ANIM_K={pine:1,redtree:1,boat:1,deer:1,crane:1,fall:1};
+function tgc(c){return c.getContext('2d')}
+function scAnimPrep(cache){
+  if(SC_PREP||!cache)return;SC_PREP=1;
   scBuildEnt();
+  var i,e,bx,w,h,x0,y0,x1,y1;
+  for(i=0;i<SC_ENT.length;i++){e=SC_ENT[i];if(!SC_ANIM_K[e.kind])continue;e.spr=scCropSpr(cache,e.box);}
+  var bw=Math.max(2,Math.round(W/8)),bh=Math.max(2,Math.round(H/8));
+  var bl=scNewC(bw,bh);if(!bl)return;
+  var bg=bl.getContext('2d');bg.imageSmoothingEnabled=true;bg.drawImage(cache,0,0,bw,bh);
+  /* 第二级：1/16 模糊（小实体用，抹得更平，不留形） */
+  var b2w=Math.max(2,Math.round(W/16)),b2h=Math.max(2,Math.round(H/16));
+  var bl2=scNewC(b2w,b2h);
+  if(bl2){var b2g=bl2.getContext('2d');b2g.imageSmoothingEnabled=true;b2g.drawImage(bl,0,0,bw,bh,0,0,b2w,b2h);}
+  var g=cache.getContext('2d');
+  g.save();g.imageSmoothingEnabled=true;if('imageSmoothingQuality' in g)g.imageSmoothingQuality='high';
+  for(i=0;i<SC_ENT.length;i++){
+    e=SC_ENT[i];if(!SC_ANIM_K[e.kind])continue;
+    bx=e.box;w=bx[2]-bx[0];h=bx[3]-bx[1];
+    /* 抹平区 = 实体 box 本身，四边 12% 线性羽化（乘性 alpha 蒙版）：核心全糊、边缘无接缝 */
+    /* 鹤的 box 太贴主体（喙/尾会越界），抹平区外扩 15%；其余实体不外扩，保证静止态与原图逐像素一致 */
+    /* 抹平区要留在贴片「不透明内核」之内（贴片=box+9px pad，外圈 10% 羽化），否则静止态与原图不一致：
+       内核起点 = 羽化宽 - 9，再留 2px 余量往里缩；鹤反过来外扩 15%（喙/尾越出 box） */
+    var ins=0,ex=0;
+    if(e.kind==='crane')ex=.15;
+    else if(e.kind==='pine'||e.kind==='redtree')ins=Math.max(0,Math.max(3,Math.round(Math.min(e.spr.w,e.spr.h)*.10))-9)+2;
+    x0=Math.max(0,Math.floor(bx[0]+ins-w*ex));y0=Math.max(0,Math.floor(bx[1]+ins-h*ex));
+    x1=Math.min(W,Math.ceil(bx[2]-ins+w*ex));y1=Math.min(H,Math.ceil(bx[3]-ins+h*ex));
+    var ew=x1-x0,eh=y1-y0;
+    if(ew<6||eh<6)continue;
+    var tc=scNewC(ew,eh);if(!tc)continue;
+    var tg=tc.getContext('2d');
+    tg.imageSmoothingEnabled=true;if('imageSmoothingQuality' in tg)tg.imageSmoothingQuality='high';
+    if(e.kind==='crane'){
+      /* 鹤在干净天空上：抹平 = 从上方平移一块同尺寸天空（糊会留下深色云状污迹） */
+      var sh=Math.round(eh*1.45),sy=(y0-sh>=0)?y0-sh:Math.min(H-eh,y1+6);
+      tg.drawImage(cache,x0,sy,ew,eh,0,0,ew,eh);
+    }else{
+      /* 三级模糊：先把 box 区域降到 ~2px 量级再放大 → 均匀色块（不留主体形状） */
+      var tw=Math.max(2,Math.round(ew/32)),th=Math.max(2,Math.round(eh/32)),tiny=scNewC(tw,th);
+      if(tiny){
+        var ty=tgc(tiny);ty.imageSmoothingEnabled=true;
+        ty.drawImage(bl,x0/8,y0/8,ew/8,eh/8,0,0,tw,th);
+        tg.imageSmoothingEnabled=true;if('imageSmoothingQuality' in tg)tg.imageSmoothingQuality='high';
+        tg.drawImage(tiny,0,0,tw,th,0,0,ew,eh);
+      }else tg.drawImage(bl,x0/8,y0/8,ew/8,eh/8,0,0,ew,eh);
+    }
+    /* 矩形羽化蒙版：两条覆盖全幅的渐变（乘性 alpha），destination-in 对未覆盖区域会清零，必须整幅填 */
+    tg.globalCompositeOperation='destination-in';
+    var fh=Math.max(2,Math.round(ew*.10)),fv=Math.max(2,Math.round(eh*.10));
+    var gh=tg.createLinearGradient(0,0,ew,0),gv=tg.createLinearGradient(0,0,0,eh);
+    gh.addColorStop(0,'rgba(0,0,0,0)');gh.addColorStop(fh/ew,'rgba(0,0,0,1)');
+    gh.addColorStop(1-fh/ew,'rgba(0,0,0,1)');gh.addColorStop(1,'rgba(0,0,0,0)');
+    gv.addColorStop(0,'rgba(0,0,0,0)');gv.addColorStop(fv/eh,'rgba(0,0,0,1)');
+    gv.addColorStop(1-fv/eh,'rgba(0,0,0,1)');gv.addColorStop(1,'rgba(0,0,0,0)');
+    tg.fillStyle=gh;tg.fillRect(0,0,ew,eh);
+    tg.fillStyle=gv;tg.fillRect(0,0,ew,eh);
+    g.drawImage(tc,x0,y0);
+  }
+  g.restore();
+}
+/* ---- 通用贴片绘制：绕 (px,py) 旋转 ang、缩放 k、平移 (dx,dy) ---- */
+function scSprDraw(x,s,px,py,ang,k,dx,dy,al){
+  if(!s)return;
+  x.save();
+  if(al!=null&&al!==1)x.globalAlpha*=al;
+  x.translate(px+(dx||0),py+(dy||0));
+  if(ang)x.rotate(ang);
+  if(k&&k!==1)x.scale(k,k);
+  x.translate(-px,-py);
+  x.drawImage(s.c,s.x,s.y,s.w,s.h);
+  x.restore();
+}
+/* ---- 柔边纹理（水光横线 / 水帘竖条） ---- */
+var SC_STK={};
+function scStreakTex(kind){
+  if(SC_STK[kind]!==undefined)return SC_STK[kind];
+  var w=kind==='h'?128:24,h=kind==='h'?18:128;
+  var c=scNewC(w,h);if(!c){SC_STK[kind]=null;return null}
+  var g=c.getContext('2d'),gr;
+  if(kind==='h'){
+    gr=g.createLinearGradient(0,0,w,0);
+    gr.addColorStop(0,'rgba(255,250,232,0)');gr.addColorStop(.5,'rgba(255,250,232,1)');gr.addColorStop(1,'rgba(255,250,232,0)');
+    g.fillStyle=gr;g.fillRect(0,0,w,h);
+    g.globalCompositeOperation='destination-in';
+    gr=g.createLinearGradient(0,0,0,h);
+    gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.5,'rgba(0,0,0,1)');gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=gr;g.fillRect(0,0,w,h);
+  }else{
+    gr=g.createLinearGradient(0,0,0,h);
+    gr.addColorStop(0,'rgba(255,252,240,0)');gr.addColorStop(.35,'rgba(255,252,240,1)');
+    gr.addColorStop(.75,'rgba(255,252,240,.75)');gr.addColorStop(1,'rgba(255,252,240,0)');
+    g.fillStyle=gr;g.fillRect(0,0,w,h);
+    g.globalCompositeOperation='destination-in';
+    gr=g.createLinearGradient(0,0,w,0);
+    gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.5,'rgba(0,0,0,1)');gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=gr;g.fillRect(0,0,w,h);
+  }
+  g.globalCompositeOperation='source-over';
+  SC_STK[kind]=c;return c;
+}
+/* ---- 1) 云雾三层轮回飘浮：远 240s / 中 160s / 近 100s 一程，透明随位置起伏 ---- */
+function scCloudBand(x,T,per,y0,y1,a0,sd,n,puff){
+  var sp=W/per,tex=scBTex('#f8eed6'),i,k;
+  if(!tex)return;
+  for(var rep=0;rep<2;rep++){
+    for(i=0;i<n;i++){
+      var r1=scRh(sd+i*5),r2=scRh(sd+i*5+1),r3=scRh(sd+i*5+2),r4=scRh(sd+i*5+3),r5=scRh(sd+i*5+4);
+      var rx=W*(.048+.062*r1),ry=rx*(.20+.10*r2);
+      var yy=y0+(y1-y0)*r3;
+      var xw=((r4*W)+T*sp)%W-rep*W;
+      if(xw+rx*1.6<0||xw-rx*1.6>W)continue;
+      var al=a0*(.50+.50*Math.sin(Math.PI*((xw%W+W)%W)/W))*(0.5+0.5*r5);
+      for(k=0;k<puff;k++){
+        var ox=(k-(puff-1)/2)*rx*(.52+.16*r1),oy=(r5-.5)*ry*.9,x0=xw+ox,y0b=yy+oy;
+        x.save();x.translate(x0,y0b);x.scale(1,(ry/rx)*(1.05+.25*k%1));
+        x.globalAlpha=al;
+        x.drawImage(tex,-rx,-rx,rx*2,rx*2);
+        x.restore();
+      }
+    }
+  }
+}
+function scClouds(x,T,amp){
+  if(amp<=0.001)return;
+  x.save();
+  scCloudBand(x,T,240,.10*H,.24*H,.22,9001,6,2);   /* 远 */
+  scCloudBand(x,T,160,.30*H,.44*H,.26,9101,5,2);   /* 中 */
+  scCloudBand(x,T,100,.52*H,.66*H,.30,9201,4,2);   /* 近 */
+  x.restore();
+}
+/* ---- 5b) 江面水光横移 + 波纹生灭 ---- */
+function scWaterShimmer(x,T,amp){
+  if(amp<=0.001)return;
+  var tex=scStreakTex('h');if(!tex)return;
+  x.save();
+  var i,n=16;
+  for(i=0;i<n;i++){
+    var r1=scRh(4100+i*4),r2=scRh(4100+i*4+1),r3=scRh(4100+i*4+2),r4=scRh(4100+i*4+3);
+    var yy=(.60+.35*r1)*H;
+    var len=W*(.010+.030*r2);
+    var sp=24+50*r3;
+    var xw=((r4*W)+T*(W/sp))%W;
+    var puls=.35+.65*Math.pow(.5+.5*Math.sin(TAU*(T/(3.4+3.0*r2)+r1)),2);
+    var al=(.16+.14*r3)*puls*amp;
+    x.globalAlpha=al;
+    var hh=len*.22;
+    if(xw+len<W)x.drawImage(tex,xw,yy,len,hh);
+    if(xw-len>0)x.drawImage(tex,xw-len,yy,len,hh);
+  }
+  /* 波纹环：定点生灭 */
+  for(i=0;i<5;i++){
+    var q1=scRh(4600+i*3),q2=scRh(4600+i*3+1),q3=scRh(4600+i*3+2);
+    var cx=W*(.10+.80*q1),cy=(.64+.26*q2)*H;
+    var per=4.2+2.6*q3,p=((T/per)+q1)%1;
+    var rx=W*(.008+.016*q2)*(0.5+p),al2=.22*Math.pow(1-p,1.4)*amp;
+    x.globalAlpha=al2;x.strokeStyle='rgba(255,252,236,1)';x.lineWidth=Math.max(1.2,H*.0016);
+    x.beginPath();x.ellipse?x.ellipse(cx,cy,rx,rx*.34,0,0,TAU):x.arc(cx,cy,rx,0,TAU);x.stroke();
+  }
+  x.restore();
+}
+/* ---- 4) 鹤阵：左→右飞越，间隔再飞入，扇翅 0.9s，队形微变形 ---- */
+function scCraneDyn(x,cx,cy,s,flip,flap,al){
+  var W1='rgba(255,253,246,0.96)',K='rgba(44,40,32,0.90)';
+  x.save();
+  if(al!=null&&al!==1)x.globalAlpha*=al;
+  x.translate(cx,cy);x.scale(flip?-1:1,1);x.lineCap='round';x.lineJoin='round';
+  /* 拖尾双腿 */
+  x.strokeStyle='rgba(92,80,58,0.62)';x.lineWidth=Math.max(.8,s*.030);
+  x.beginPath();x.moveTo(-s*.24,s*.03);x.lineTo(-s*.54,s*.11);x.moveTo(-s*.24,s*.06);x.lineTo(-s*.52,s*.16);x.stroke();
+  /* 双翼：flap -1..1（正=上扬） */
+  var a=0.34+flap*0.62, L=s*.46;
+  function wing(at,ay,ang,ll,wid){
+    var tx=at+Math.cos(-ang)*ll, ty=ay+Math.sin(-ang)*ll;
+    var mx=at+Math.cos(-ang-.16)*ll*.55, my=ay+Math.sin(-ang-.16)*ll*.55;
+    x.strokeStyle=W1;x.lineWidth=wid;
+    x.beginPath();x.moveTo(at,ay);x.quadraticCurveTo(mx,my,tx,ty);x.stroke();
+    x.strokeStyle=K;x.lineWidth=wid*.62;
+    x.beginPath();x.moveTo(at+(tx-at)*.74,ay+(ty-ay)*.74);x.lineTo(tx,ty);x.stroke();
+  }
+  wing(.04*s,-.02*s,a+.30,L*.82,s*.105);            /* 远侧翼 */
+  wing(-.02*s,-.03*s,a,L,s*.125);                    /* 近侧翼 */
+  /* 身 */
+  x.save();x.translate(0,s*.02);x.rotate(-.10);scEll(x,0,0,s*.25,s*.095,W1);x.restore();
+  /* 颈 + 头 + 丹顶 + 喙 */
+  x.strokeStyle=W1;x.lineWidth=s*.065;
+  x.beginPath();x.moveTo(s*.19,-s*.01);x.quadraticCurveTo(s*.34,-s*.05,s*.50,-s*.01);x.stroke();
+  x.fillStyle=W1;x.beginPath();x.arc(s*.53,-s*.01,s*.052,0,TAU);x.fill();
+  x.fillStyle='rgba(200,52,34,0.92)';x.beginPath();x.arc(s*.525,-s*.052,s*.026,0,TAU);x.fill();
+  x.strokeStyle='rgba(92,74,46,0.85)';x.lineWidth=s*.022;
+  x.beginPath();x.moveTo(s*.58,-s*.01);x.lineTo(s*.71,s*.012);x.stroke();
+  x.restore();
+}
+function scCraneFlock(x,T,amp){
+  var fly=52+16*scRh(700), gap=30+60*scRh(701), tot=fly+gap;
+  var u=T%tot; if(u<0)u+=tot;
+  if(u>fly)return;                                  /* 间隔期：天上无鹤 */
+  var p=u/fly, cidx=Math.floor(T/tot);
+  var band=(.18+.14*hash1(cidx|0,(SC_ANIM.seed+97)>>>0))*H;
+  var gx=-.14*W+1.28*W*p;
+  var gy=band+Math.sin(TAU*T/11.3)*H*.008;
+  var OFF=[[0,0],[-.040,-.024],[-.054,.022],[-.090,-.008]];
+  var S=[58,52,64,54];
+  for(var i=0;i<4;i++){
+    var r1=scRh(720+i),r2=scRh(730+i);
+    var ox=OFF[i][0]*W*(1+.30*Math.sin(TAU*T/7.1+i*1.7));
+    var oy=OFF[i][1]*H+Math.sin(TAU*T/5.3+i*2.1)*H*.006;
+    var s=S[i]*(0.94+.10*Math.sin(TAU*T/6.7+i));
+    var flap=Math.sin(TAU*T/0.9+i*.85);
+    scCraneDyn(x,gx+ox,gy+oy,s,r2>.5?0:1,flap,amp);
+  }
+}
+/* ---- 3) 渔舟：行 60% / 隐 15% / 停 10% / 生 15%，尾迹 + 灯闪 ---- */
+function scBoatWake(x,cx,cy,s,al,T){
+  var tex=scBTex('#fff7e4');if(!tex)return;
+  x.save();
+  for(var i=0;i<3;i++){
+    var w=s*(1.0+i*.55), yy=cy+s*(.10+i*.05);
+    x.globalAlpha=al*(.26-.06*i)*(.75+.25*Math.sin(TAU*T/3.7+i));
+    x.save();x.translate(cx-w*.15,yy);x.scale(1,.16);
+    x.drawImage(tex,-w,-w,w*2,w*2);x.restore();
+  }
+  x.globalAlpha=al*.42*(.72+.28*Math.sin(TAU*T/2.3));
+  x.save();x.translate(cx+s*.46,cy-s*.30);x.scale(1,1);
+  x.drawImage(tex,-s*.42,-s*.42,s*.84,s*.84);x.restore();
+  x.restore();
+}
+function scAnimBoat(x,e,T,amp){
+  var a=e.anim,sp=e.spr;if(!sp||!a)return;
+  var u=((T/a.tot)+a.ph)%1; if(u<0)u+=1;
+  var dx=0,dy=0,k=1,al=1;
+  if(u<.60){
+    var q=u/.60; q=q*(1.30-.30*q);  /* 起步稍快、渐远渐缓 */
+    dx=(a.x1-a.x0)*q;dy=(a.y1-a.y0)*q;k=1-.42*q;al=1-.30*q;
+  }else if(u<.75){
+    var q2=(u-.60)/.15;
+    dx=(a.x1-a.x0);dy=(a.y1-a.y0);k=.58-.06*q2;al=(1-.30)*(1-smooth01(q2));
+  }else if(u<.85){ return; }         /* 停：隐于雾中 */
+  else{
+    var q3=smooth01((u-.85)/.15);
+    dx=0;dy=0;k=.62+.38*q3;al=q3;
+  }
+  /* env→0（零点潮汐/淡入期）时沿相位回归静止构图，避免跳变 */
+  if(amp<1){dx*=amp;dy*=amp;k=1+(k-1)*amp;al=1+(al-1)*amp;}
+  if(al<=.015)return;
+  var cx=a.cx,cy=a.cy;
+  x.save();
+  scSprDraw(x,sp,cx,cy,0,k,dx,dy,al);
+  x.restore();
+  if(al>.25){
+    /* 尾迹 + 灯闪（随船位移/缩放） */
+    scBoatWake(x,cx+dx,cy+dy,a.s*k,al*amp,T);
+  }
+}
+/* ---- 5a) 瀑布水帘滚动 + 水花环 2.4s ---- */
+function scFallFlow(x,e,T,amp){
+  var a=e.anim;if(!a)return;
+  var tex=scStreakTex('v');if(!tex)return;
+  var wd=a.wd,cx=a.cx,yt=a.yt,yb=a.yb,h=yb-yt;
+  x.save();
+  var n=11,i;
+  for(i=0;i<n;i++){
+    var r1=scRh(5200+i*3),r2=scRh(5200+i*3+1),r3=scRh(5200+i*3+2);
+    var sx=cx+(r1-.5)*wd*1.05;
+    var len=h*(.22+.16*r2);
+    var ph=((T*(0.45+.45*r2)+r1)%1);
+    var yy=yt+(h+len)*ph-len*.5;
+    var al=(.16+.14*r3)*Math.sin(Math.PI*ph)*amp;
+    if(al<=.004)continue;
+    x.globalAlpha=al;
+    x.drawImage(tex,sx-wd*.06,yy,wd*.12,len);
+  }
+  /* 水花环 2.4s */
+  var p=((T/2.4)+scRh(5300))%1;
+  x.globalAlpha=.30*Math.pow(1-p,1.3)*amp;
+  x.strokeStyle='rgba(255,252,238,1)';x.lineWidth=Math.max(1.4,wd*.035);
+  var rr=wd*(.55+.85*p);
+  x.beginPath();x.ellipse?x.ellipse(cx,yb,rr,rr*.30,0,0,TAU):x.arc(cx,yb,rr,0,TAU);x.stroke();
+  var tex2=scBTex('#fffbea');
+  if(tex2){x.globalAlpha=.26*(.5+.5*Math.sin(TAU*T/2.4))*amp;
+    x.save();x.translate(cx,yb);x.scale(1,.30);x.drawImage(tex2,-wd*1.5,-wd*1.5,wd*3,wd*3);x.restore();}
+  x.restore();
+}
+/* ---- 2) 松 / 梅：绕根摆（0.6°–1.2°）+ 阵风包络 20–40s（强时 ×1.8）+ 枝梢相位滞后 ---- */
+function scAnimSway(x,e,T,amp){
+  var a=e.anim,sp=e.spr;if(!sp||!a)return;
+  var g=0.62+0.38*Math.sin(TAU*T/a.gper+a.gph);
+  var st=smooth01((g-.70)/.30);
+  var A=a.amp*(1+.80*st)*amp;
+  var w=TAU*T/a.per+a.ph;
+  var a0=A*Math.sin(w), a1=A*Math.sin(w-.95);
+  var bx=e.box,h=bx[3]-bx[1],my=bx[1]+h*.52;
+  x.save();
+  x.beginPath();x.rect(bx[0]-6,bx[1]-6,bx[2]-bx[0]+12,my-bx[1]+6);x.clip();
+  scSprDraw(x,sp,a.rx,a.ry,a1,1,0,0,1);
+  x.restore();
+  x.save();
+  x.beginPath();x.rect(bx[0]-6,my,bx[2]-bx[0]+12,bx[3]-my+6);x.clip();
+  scSprDraw(x,sp,a.rx,a.ry,a0,1,0,0,1);
+  x.restore();
+}
+/* ---- 5c) 白鹿偶低头：20–50s 随机一次，3s 完成 ---- */
+function scAnimDeer(x,e,T,amp){
+  var a=e.anim,sp=e.spr;if(!sp||!a)return;
+  var per=26+24*scRh(6100);
+  var u=T%per, ang=0;
+  if(u<3.0)ang=Math.sin(Math.PI*u/3.0)*a.amp*amp;
+  scSprDraw(x,sp,a.px,a.py,ang,1,0,0,1);
+}
+/* 动画分发 */
+function scDrawAnim(x,e,T,amp){
+  var k=e.anim&&e.anim.k;
+  if(k==='sway')scAnimSway(x,e,T,amp);
+  else if(k==='boat')scAnimBoat(x,e,T,amp);
+  else if(k==='deer')scAnimDeer(x,e,T,amp);
+  /* crane / fall 由统一流程画（scCraneFlock / scFallFlow） */
+}
+
+/* ---- 每棵松/梅的相位与幅度（种子派生；scrollId 改变则整幅相位变） ---- */
+function scSwayP(sd,rx,ry){
+  var h=(SC_ANIM.seed^91)>>>0;
+  return {k:'sway',rx:rx,ry:ry,
+    amp:.0105+.0105*hash1(sd+1,h),
+    per:4.2+2.6*hash1(sd+2,h),
+    gper:20+20*hash1(sd+3,h),
+    gph:TAU*hash1(sd+4,h),
+    ph:TAU*hash1(sd+5,h)};
+}
+
+function scPaintEnt(x,t){
+  scBuildEnt();
+  var T=scClock(),amp=scAmp(),red=SC_ANIM.reduce||amp<=0;
+  if(SC_PREP&&!red){
+    scClouds(x,T,amp);            /* 云雾三层：画在底图上、其他意象之下 */
+    scWaterShimmer(x,T,amp);      /* 江面水光 */
+    scCraneFlock(x,T,amp);        /* 鹤阵 */
+  }
   for(var i=0;i<SC_ENT.length;i++){
     var e=SC_ENT[i];
+    if(!red){
+      if(e.kind==='crane')continue;               /* 鹤由 scCraneFlock 统一画 */
+      if(e.anim){ if(e.anim.k==='fall')scFallFlow(x,e,T,amp); else scDrawAnim(x,e,T,amp); continue; }
+    }
     /* 贴片实体：没被拖走时 box 与原始 box 一致，贴回的就是底图本身 → 跳过（省时省内存） */
-    if(e.patch&&e.box[0]===e.obox[0]&&e.box[1]===e.obox[1]&&e.box[2]===e.obox[2]&&e.box[3]===e.obox[3])continue;
+    /* 有贴片（SC_ANIM_K，底图上已被抹平）的实体必须贴回，否则静止态就是「抹平的坑」 */
+    if(!e.spr&&e.patch&&e.box[0]===e.obox[0]&&e.box[1]===e.obox[1]&&e.box[2]===e.obox[2]&&e.box[3]===e.obox[3])continue;
     var s=scEntSprite(e);
     if(!s)continue;
-    var ea=SC_ENT_A[e.kind];if(ea===undefined)ea=1;
+    /* 贴片=底图原位裁块（逐像素一致），必须 1:1 贴回，不能按 SC_ENT_A 半透明叠 */
+    var ea=e.patch?1:SC_ENT_A[e.kind];if(ea===undefined)ea=1;
     if(e.kind==='mist')ea*=SC_MIST_K;
     x.save();x.globalAlpha=ea;
     x.drawImage(s,e.box[0],e.box[1],e.box[2]-e.box[0],e.box[3]-e.box[1]);

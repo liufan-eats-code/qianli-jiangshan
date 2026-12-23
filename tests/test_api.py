@@ -419,6 +419,18 @@ def main():
             w, h = _struct.unpack(">II", data[16:24])
             assert w <= 1024 and h <= 1024 and w == h, (sid, w, h)
             assert len(data) <= 60 * 1024, (sid, len(data))
+        # ---- 代码底图 P6b：动态接口齐备、无 Math.random、前端已接动态参数 ----
+        sbg = (ROOT / "site/scene-bg.js").read_text(encoding="utf-8")
+        for frag in ("setAnim:", "drawStatic:", "drawEntities:", "entities:",
+                     "SC_ANIM", "function scClouds", "function scWaterShimmer",
+                     "function scCraneFlock", "function scAnimSway",
+                     "function scAnimBoat", "function scFallFlow",
+                     "function scAnimDeer", "function scAnimPrep"):
+            assert frag in sbg, f"scene-bg.js 缺少动态层片段：{frag}"
+        assert "Math.random" not in sbg, "代码底图不得使用 Math.random"
+        assert "QL_SCENE.setAnim({seed:ScrollCtx.id" in html, "构建代码底图时未按卷号定种子"
+        assert "QL_SCENE.drawEntities(ctx,now,{env:breathEnv,reduce:reduceMotion})" in html, \
+            "index.html 未把 env/reduce 传给动态层"
         # ---- 迁移：旧库缺 sprite 列时启动自动补齐（幂等）----
         import sqlite3 as _sq
         mport = _free_base()
